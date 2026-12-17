@@ -20,8 +20,10 @@ export default async function callback(req,res) {
     setCookie(res)
     if (!ready(row) || limited(req,'callback')) return finish('unavailable')
     const code = params.get('code')
-    if (!code || params.has('error') ||
-        (params.has('iss') && params.get('iss') !== 'https://discord.com')) return finish('error')
+    if (params.has('iss') && params.get('iss') !== 'https://discord.com') return finish('error')
+    if (params.get('error') === 'access_denied') return finish('cancelled')
+    if (params.has('error')) return finish('error')
+    if (!code) return finish('grant')
     return finish(await authorize(row,code))
   } catch {
     // Keep response bodies, OAuth tokens, registrations and provider errors out of logs.

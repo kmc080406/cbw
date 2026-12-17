@@ -101,7 +101,7 @@ async function result(req) {
   return headers.Location
 }
 function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],pending=false,throttle=false,
-  skipRole=false,welcomeStatus=200}={}) {
+  skipRole=false,welcomeStatus=200,intercept}={}) {
   const log=[]
   const bindings=new Map()
   const member={roles:[...memberRoles],nick:null,pending}
@@ -112,6 +112,8 @@ function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],
     const method=opts.method||'GET'
     const body=typeof opts.body==='string'?JSON.parse(opts.body):null
     log.push({url,method,body})
+    const injected=intercept?.(url,method)
+    if (injected) return injected
     if (url!==store) {
       assert.match(opts.headers['User-Agent'],/^DiscordBot /)
       assert.equal(opts.headers['Content-Type'],url.startsWith(tokenURL)?'application/x-www-form-urlencoded':'application/json')
@@ -211,7 +213,7 @@ for (const [condition,options,status] of [
   ['account mismatch',{user:{...player,username:'other'}},'mismatch'],
   ['role conflict',{memberRoles:[fakeRoles[2].id]},'mismatch'],
   ['pending membership',{pending:true},'pending'],
-  ['missing role on readback',{skipRole:true},'error']
+  ['missing role on readback',{skipRole:true},'assignment']
 ]) test('no welcome on '+condition,async t=>{
   const {join,arrivals}=mockWelcome(t,options)
   assert.equal(await join(),status)
@@ -273,11 +275,48 @@ test('state or cookie mismatch, expiry, and cancellation cannot exchange an OAut
   assert.equal(await result({...req,url:req.url+'x'}),'/?join=expired')
   assert.equal(await result({...req,headers:{}}),'/?join=expired')
   assert.equal(await result({...req,headers:(await auth()).headers}),'/?join=expired')
-  assert.equal(await result({...req,url:req.url+'&error=access_denied'}),'/?join=error')
+  assert.equal(await result({...req,url:req.url+'&error=access_denied'}),'/?join=cancelled')
+  assert.equal(await result({...req,url:req.url+'&error=unknown&error_description=secret'}),'/?join=error')
+  assert.equal(await result({...req,url:req.url.replace('code=demo','code=')}),'/?join=grant')
   const later=Date.now()+601000
   test.mock.method(Date,'now',()=>later)
   assert.equal(await result(req),'/?join=expired')
   assert.equal(log.length,0)
+})
+const memberURL=guild+'/members/'+player.id
+for (const [target,verb,status,label] of [
+  [tokenURL,'POST',400,'grant'],
+  [tokenURL,'POST',503,'error'],
+  [api+'/users/@me','GET',401,'grant'],
+  [store,'POST',503,'storage'],
+  [guild+'/roles','GET',429,'throttled'],
+  [memberURL,'PUT',403,'membership'],
+  [memberURL,'GET',503,'membership'],
+  [memberURL,'PATCH',403,'assignment'],
+  [memberURL+'/roles/'+fakeRoles[0].id,'PUT',429,'throttled'],
+  [memberURL+'/roles/'+fakeRoles[0].id,'PUT',403,'assignment']
+]) test('only a fixed '+label+' result on '+verb+' '+status,async()=>{
+  Object.assign(process.env,{UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'})
+  const {log}=mockDiscord({existing:true,intercept:(url,method)=>{
+    if (url===target && method===verb) return Response.json({error:'secret',retry_after:0},{status,
+      headers:{'Retry-After':'0'}})
+  }})
+  assert.equal(await result(await auth()),'/?join='+label)
+  const attempts=log.filter(item=>item.url===target && item.method===verb)
+  assert.equal(attempts.length,verb==='GET' && [503,429].includes(status)?2:1)
+  if (target!==tokenURL) assert.equal(log.at(-1).url,tokenURL+'/revoke')
+  if (target===store) assert.ok(!log.some(item=>item.url===memberURL))
+})
+test('transient final verification retries a read without repeating writes or welcome',async t=>{
+  let reads=0
+  const {join,log,arrivals}=mockWelcome(t,{intercept:(url,method)=>{
+    if(url===memberURL && method==='GET' && ++reads===1) return new Response(null,{status:502})
+  }})
+  assert.equal(await join(),'success')
+  assert.equal(reads,2)
+  assert.equal(log.filter(item=>item.method==='PUT').length,3)
+  assert.equal(log.filter(item=>item.method==='PATCH').length,1)
+  assert.equal(arrivals().length,1)
 })
 test('verified user joins, receives only player and assigned team, nickname excludes real name',async()=>{
   const {log,member}=mockDiscord()
@@ -316,7 +355,7 @@ test('membership screening must be completed before getting roles',async()=>{
 })
 test('renamed privileged role with identical name cannot be granted',async()=>{
   const {log}=mockDiscord({roles:fakeRoles.map(r=>r.name==='GEN'?{...r,permissions:'8'}:r)})
-  assert.equal(await result(await auth()),'/?join=error')
+  assert.equal(await result(await auth()),'/?join=assignment')
   assert.equal(log.some(c=>c.method==='PUT'),false)
 })
 test('new roles can inherit the public permission set without granting extra access',async()=>{
