@@ -22,8 +22,8 @@
   <link rel="preload" href="/stage-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/cup.svg" as="image" fetchpriority="high">
   <link rel="preload" href="/hangul-600.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=names1">
-  <script type="module" src="/app.js?v=join4"></script>
+  <link rel="stylesheet" href="/styles.css?v=invite1">
+  <script type="module" src="/app.js?v=invite1"></script>
 </head>
 <body>
   <main>
@@ -75,7 +75,8 @@
         <button type="button" id="open-squad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M5 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0Zm11-3a3.5 3.5 0 0 1 0 6.5M18 14a5 5 0 0 1 4 5v2"/></svg>팀원 보기</button>
         <button type="button" id="pass-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM6 15l4-4 4 4 2-2 2 2M15.5 9h.1"/></svg>내 카드</button>
       </div>
-      <button type="button" id="open-join" class="primary discord"><svg viewBox="0 0 24 24" aria-hidden="true" class="discord-mark" fill-rule="evenodd"><path d="M20.1 4.5a18.8 18.8 0 0 0-4.6-1.4l-.6 1.3a17 17 0 0 0-5.8 0l-.6-1.3a18.8 18.8 0 0 0-4.6 1.4C1 9 .1 13.1.5 17.2a19 19 0 0 0 5.6 2.9l1.1-1.8a11 11 0 0 1-1.8-.9l.5-.4a13.4 13.4 0 0 0 12.2 0l.5.4c-.6.4-1.2.7-1.8.9l1.1 1.8c2-.6 3.9-1.6 5.6-2.9.4-5.1-.8-9-3.4-12.7ZM8.2 15c-1.2 0-2.1-1.1-2.1-2.5s.9-2.5 2.1-2.5c1.2 0 2.2 1.1 2.2 2.5S9.4 15 8.2 15Zm7.6 0c-1.2 0-2.2-1.1-2.2-2.5s1-2.5 2.2-2.5c1.2 0 2.1 1.1 2.1 2.5s-.9 2.5-2.1 2.5Z"/></svg>디스코드 참여</button>
+      <button type="button" id="open-join" aria-describedby="join-error" disabled class="primary discord"><svg viewBox="0 0 24 24" aria-hidden="true" class="discord-mark" fill-rule="evenodd"><path d="M20.1 4.5a18.8 18.8 0 0 0-4.6-1.4l-.6 1.3a17 17 0 0 0-5.8 0l-.6-1.3a18.8 18.8 0 0 0-4.6 1.4C1 9 .1 13.1.5 17.2a19 19 0 0 0 5.6 2.9l1.1-1.8a11 11 0 0 1-1.8-.9l.5-.4a13.4 13.4 0 0 0 12.2 0l.5.4c-.6.4-1.2.7-1.8.9l1.1 1.8c2-.6 3.9-1.6 5.6-2.9.4-5.1-.8-9-3.4-12.7ZM8.2 15c-1.2 0-2.1-1.1-2.1-2.5s.9-2.5 2.1-2.5c1.2 0 2.2 1.1 2.2 2.5S9.4 15 8.2 15Zm7.6 0c-1.2 0-2.2-1.1-2.2-2.5s1-2.5 2.2-2.5c1.2 0 2.1 1.1 2.1 2.5s-.9 2.5-2.1 2.5Z"/></svg><span>디스코드 참여</span></button>
+      <p class="error" role="alert" id="join-error"></p>
       <a id="team-link" class="shortcut" href="/" target="_blank" rel="noopener noreferrer" hidden></a>
       <button type="button" id="reset" class="back">다시 조회</button>
     </section>
@@ -91,24 +92,6 @@
       <div id="member-labels" hidden><span>역할</span><span>닉네임</span><span>이름</span></div>
       <ul id="members"></ul>
       <button type="button" id="squad-back" class="back">돌아가기</button>
-    </section>
-
-    <section id="join" hidden aria-labelledby="join-title">
-      <div id="join-profile" class="joined"></div>
-      <h1 id="join-title" tabindex="-1">디스코드 참여</h1>
-      <p id="join-help"></p>
-      <form id="join-form" aria-describedby="join-help join-error">
-        <p class="error" role="alert" id="join-error"></p>
-        <button type="submit" class="primary discord" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="discord-mark" fill-rule="evenodd"><path d="M20.1 4.5a18.8 18.8 0 0 0-4.6-1.4l-.6 1.3a17 17 0 0 0-5.8 0l-.6-1.3a18.8 18.8 0 0 0-4.6 1.4C1 9 .1 13.1.5 17.2a19 19 0 0 0 5.6 2.9l1.1-1.8a11 11 0 0 1-1.8-.9l.5-.4a13.4 13.4 0 0 0 12.2 0l.5.4c-.6.4-1.2.7-1.8.9l1.1 1.8c2-.6 3.9-1.6 5.6-2.9.4-5.1-.8-9-3.4-12.7ZM8.2 15c-1.2 0-2.1-1.1-2.1-2.5s.9-2.5 2.1-2.5c1.2 0 2.2 1.1 2.2 2.5S9.4 15 8.2 15Zm7.6 0c-1.2 0-2.2-1.1-2.2-2.5s1-2.5 2.2-2.5c1.2 0 2.1 1.1 2.1 2.5s-.9 2.5-2.1 2.5Z"/></svg><span>디스코드 연결하기</span></button>
-      </form>
-      <button type="button" id="join-back" class="back">돌아가기</button>
-    </section>
-
-    <section id="outcome" hidden aria-labelledby="outcome-title">
-      <div id="outcome-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 6"/></svg></div>
-      <h1 id="outcome-title" tabindex="-1"></h1>
-      <p id="outcome-detail"></p>
-      <a class="primary" href="/" id="next"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
     </section>
     </div>
     <footer aria-label="참가 팀">
@@ -135,7 +118,7 @@
       <dt>팀 배정</dt>
       <dd>신청서에 쓴 이름으로 역할을 확인하세요. 선수와 코치는 팀원 보기에서 같은 팀의 명단을 볼 수 있어요.</dd>
       <dt>디스코드 입장</dt>
-      <dd>디스코드 참여를 누르고 본인 계정으로 승인하세요. 신청서에 계정을 등록했다면 그 계정을 사용하세요.</dd>
+      <dd>디스코드 참여를 누르고 서버 초대를 수락하세요.</dd>
     </dl>
     <a class="primary" id="schedule" href="https://discord.com/channels/1583101646051741768/1583103618771583129" target="_blank" rel="noopener noreferrer">디스코드에서 경기 일정 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   </dialog>

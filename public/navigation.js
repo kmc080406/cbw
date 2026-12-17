@@ -1,6 +1,4 @@
 // Only these view names and a fresh, unrelated visit ID can reach history.
-const detail = view => view === 'squad' || view === 'join'
-
 export function createNavigation(onChange, win = window) {
   const { history, location } = win
   const path = location.pathname
@@ -27,7 +25,7 @@ export function createNavigation(onChange, win = window) {
     if (pending) return false
     if (view === 'lookup' && next === 'assignment') {
       visit = crypto.getRandomValues(new Uint32Array(4)).join('.')
-    } else if (view !== 'assignment' || !detail(next)) {
+    } else if (view !== 'assignment' || next !== 'squad') {
       return false
     }
     if (tracking) write('pushState', next)
@@ -49,14 +47,14 @@ export function createNavigation(onChange, win = window) {
   }
 
   function back() {
-    if (pending || !detail(view)) return false
+    if (pending || view !== 'squad') return false
     if (!travel(1)) change('assignment')
     return true
   }
 
   function reset() {
     // Clear the UI and revoke *all* forward entries before asynchronous traversal.
-    const depth = detail(view) ? 2 : view === 'assignment' ? 1 : 0
+    const depth = view === 'squad' ? 2 : view === 'assignment' ? 1 : 0
     visit = null
     change('lookup')
     if (!depth || !travel(depth)) write('replaceState', 'lookup')
@@ -65,7 +63,7 @@ export function createNavigation(onChange, win = window) {
   win.addEventListener('popstate', ({ state }) => {
     pending = false
     if (tracking && visit && state?.visit === visit && !location.hash && !location.search &&
-        (state.cbw === 'assignment' || detail(state.cbw))) {
+        (state.cbw === 'assignment' || state.cbw === 'squad')) {
       if (view !== state.cbw) change(state.cbw)
       return
     }
@@ -87,7 +85,7 @@ export function createNavigation(onChange, win = window) {
     change('lookup')
   })
 
-  // The caller reads the Discord result first. Never hydrate from a URL or state.
+  // Discard URL parameters and any state left by an earlier visit.
   write('replaceState', 'lookup')
   return { open, back, reset, get view() { return view } }
 }

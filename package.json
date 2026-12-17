@@ -12,7 +12,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0"
+    "@vercel/blob": "2.9.0",
+    "@vercel/functions": "4.0.3"
   },
   "overrides": {
     "zod": "4.6.6"

@@ -9,25 +9,23 @@ if (env.CBW_VERIFY_DISCORD !== '1') process.exit(0)
 const app = env.DISCORD_CLIENT_ID
 const guild = '1583101646051741768'
 const root = 'https://discord.com/api'
-const auth = 'Basic ' + Buffer.from(app + ':' + env.DISCORD_CLIENT_SECRET).toString('base64')
 const check = (test, label) => { if (!test) throw new Error('Preflight failed: ' + label) }
 
-async function discord(path, form, label) {
+async function discord(path, label) {
   const headers = {
-    Authorization: form ? auth : 'Bot ' + env.DISCORD_BOT_TOKEN,
+    Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN,
     'User-Agent': 'DiscordBot (https://github.com/kmc080406/cbw, 1.0.0)'
   }
-  const response = await fetch(root+path, {headers, method: form ? 'POST' : 'GET',
-    body:form ? new URLSearchParams(form) : undefined, redirect:'error', signal:AbortSignal.timeout(10000)})
+  const response = await fetch(root+path, {headers,redirect:'error',signal:AbortSignal.timeout(10000)})
   check(response.ok, label + ' HTTP ' + response.status)
-  return path.endsWith('/revoke') ? null : response.json()
+  return response.json()
 }
 
 const all = roster()
 check(all.every(ready), 'missing configuration')
-const bot = await discord('/v10/users/@me', null, 'bot')
+const bot = await discord('/v10/users/@me', 'bot')
 check(bot.id === app && bot.bot, 'app identity')
-const available = await discord('/v10/guilds/'+guild+'/roles', null, 'server roles')
+const available = await discord('/v10/guilds/'+guild+'/roles', 'server roles')
 const botRole = available.find(r=>r.tags?.bot_id===app && r.managed)
 check(botRole && BigInt(botRole.permissions) === 402653185n, 'bot permissions')
 const staff = available.find(r=>r.name==='운영진')
@@ -43,10 +41,9 @@ for (const row of all) {
   }
 }
 console.log('CBW: verified role assignments for '+all.length+' registrations, '+ all.filter(ready).length+' ready')
-const token = await discord('/oauth2/token',{grant_type:'client_credentials',scope:'identify'},'client credentials')
-check(token.access_token, 'app token')
-await discord('/oauth2/token/revoke',{token:token.access_token, token_type_hint:'access_token'},'revocation')
-console.log('CBW: OAuth client verified and test grant revoked')
+const sample = await discord('/v10/guilds/'+guild+'/members?limit=1','member access')
+check(Array.isArray(sample) && sample.length===1,'member access')
+console.log('CBW: direct invite member access verified')
 if (env.BLOB_READ_WRITE_TOKEN) {
   const path = 'cbw/preflight/' + randomUUID() + '.txt'
   const write = data => put(path, 'test', {access:'private',addRandomSuffix:false,...data})

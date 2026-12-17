@@ -1,23 +1,14 @@
-import { createNavigation } from './navigation.js'
+import { createNavigation } from './navigation.js?v=invite1'
 
 import { clubs, positions, makePass } from './pass.js?v=names1'
 
 const $ = id => document.getElementById(id)
 const teams = new Map([...clubs].map(([code, [name]]) => [code,name]))
-const arrivalGuide = 'https://discord.com/channels/1583101646051741768/1583149923036172479'
 const channelByRole = new Map([
   ['GEN','1583102670095388813'], ['BLG','1583102893358055616'],
   ['DK','1583102974060666951'], ['IG','1583103001252597911'],
   ['T1','1583103028574032037'], ['HLE','1583103088120700968'],
   ['LYON','1583103116922978407'], ['해설','1583103194014285855']
-])
-const statusText = new Map([
-  ['success', ['CBW에 오신 걸 환영합니다', '디스코드 연결이 완료됐어요. 입장 안내에서 대회 규정과 경기 일정을 확인하세요.']],
-  ['error', ['연결하지 못했어요', '잠시 후 다시 시도해 주세요. 문제가 계속되면 대회 운영진에게 문의해 주세요.']],
-  ['expired', ['인증 시간이 지났어요', '이름을 다시 조회한 뒤 디스코드에 참여해 주세요.']],
-  ['mismatch', ['계정을 확인해 주세요', '이미 연결했다면 처음 사용한 디스코드 계정으로 로그인해 주세요. 문제가 계속되면 운영진에게 문의해 주세요.']],
-  ['pending', ['참여 확인이 필요해요', '디스코드에서 서버 가입 절차를 마친 뒤 다시 시도해 주세요. 역할이 보이지 않으면 운영진에게 문의해 주세요.']],
-  ['unavailable', ['디스코드 연결 준비 중', '운영진이 연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.']]
 ])
 let participant = ''
 let lookupToken = 0
@@ -98,7 +89,7 @@ function roleIcon(label) {
 
 function show(view) {
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close()
-  for (const id of ['lookup', 'assignment', 'squad', 'join', 'outcome']) $(id).hidden = id !== view
+  for (const id of ['lookup', 'assignment', 'squad']) $(id).hidden = id !== view
   if (view !== 'squad') {
     $('members').replaceChildren()
     $('squad-error').textContent = ''
@@ -109,23 +100,12 @@ function show(view) {
   window.scrollTo(0, 0)
 }
 
-function showStatus(key) {
-  const [title, detail] = statusText.get(key) || statusText.get('error')
-  $('outcome-icon').hidden = key !== 'success'
-  $('outcome-title').textContent = title
-  $('outcome-detail').textContent = detail
-  $('next').querySelector('span').textContent = key === 'success' ? '입장 안내 열기' : '다시 조회하기'
-  $('next').href = key === 'success' ? arrivalGuide : '/'
-  show('outcome')
-}
-
-function busy(form, value) {
-  const button = form.querySelector('button[type=submit]')
+function busy(button, value, message='확인 중…') {
   if (value) button.dataset.label = button.querySelector('span').textContent
-  button.querySelector('span').textContent = value ? '확인 중…' : button.dataset.label
+  button.querySelector('span').textContent = value ? message : button.dataset.label
   button.disabled = value
   button.setAttribute('aria-busy', String(value))
-  const input = form.querySelector('input')
+  const input = button.form?.querySelector('input')
   if (input) input.readOnly = value
 }
 
@@ -158,7 +138,6 @@ function render(data) {
   document.body.dataset.club = hasTeam ? data.team : 'CAST'
   document.body.style.setProperty('--club', color)
   $('lineup-title').textContent = hasTeam ? 'Team assignment' : 'Broadcast team'
-  $('join-profile').textContent = [data.team, data.position || data.role, data.nickname].filter(Boolean).join('   /   ')
   $('crest').src = hasTeam ? '/teams/' + data.team + '.png' : '/cbw.png'
   $('assignment-title').textContent = hasTeam ? data.team : data.role
   $('team-full').textContent = hasTeam ? teams.get(data.team) : '청북고 e스포츠 대회'
@@ -188,11 +167,8 @@ function render(data) {
   for (const logo of document.querySelectorAll('footer img')) {
     logo.classList.toggle('chosen', logo.alt === data.team)
   }
-  $('join-form').querySelector('button').disabled = !data.discordReady
-  $('join-form').hidden = !data.discordReady
-  $('join-help').textContent = data.discordReady
-    ? '본인의 디스코드 계정으로 승인해 주세요.' + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
-    : '운영진이 디스코드 연결을 준비하고 있어요.'
+  $('open-join').disabled = !data.discordReady
+  $('open-join').querySelector('span').textContent = data.discordReady ? '디스코드 참여' : '디스코드 초대 준비 중'
   nav.open('assignment')
 }
 
@@ -204,7 +180,7 @@ function reset() {
   $('lookup-error').textContent = $('join-error').textContent = ''
   $('members').replaceChildren()
   $('squad-title').textContent = '팀원'
-  $('assignment-title').textContent = $('nickname').textContent = $('join-help').textContent = ''
+  $('assignment-title').textContent = $('nickname').textContent = ''
   $('team-full').textContent = $('position').textContent = $('player-name').textContent = $('squad-error').textContent = ''
   passInfo = null
   clearPass()
@@ -213,17 +189,14 @@ function reset() {
   $('emblem').removeAttribute('src')
   $('emblem').parentElement.hidden = true
   $('trophy').hidden = false
-  $('watermark').textContent = $('join-profile').textContent = ''
+  $('watermark').textContent = ''
   document.querySelectorAll('footer .chosen').forEach(el=>el.classList.remove('chosen'))
   $('team-link').hidden = true
   $('team-link').removeAttribute('href')
   $('team-link').textContent = ''
   $('crest').removeAttribute('src')
   $('squad-crest').removeAttribute('src')
-  for (const form of document.forms) {
-    if (form.querySelector('[aria-busy=true]')) busy(form, false)
-  }
-  $('join-form').querySelector('button').disabled = true
+  $('open-join').disabled = true
 }
 
 async function openSquad() {
@@ -264,11 +237,9 @@ async function openSquad() {
   }
 }
 
-const joinStatus = new URLSearchParams(location.search).get('join')
 const nav = createNavigation(view => {
   lookupToken++
-  const form = $('join-form')
-  if (form.querySelector('[aria-busy=true]')) busy(form, false)
+  for (const button of document.querySelectorAll('button[aria-busy=true]')) busy(button, false)
   $('join-error').textContent = ''
   if (view === 'lookup') reset()
   if (view === 'squad') return void openSquad()
@@ -276,9 +247,7 @@ const nav = createNavigation(view => {
 })
 
 $('open-squad').addEventListener('click', () => nav.open('squad'))
-$('open-join').addEventListener('click', () => nav.open('join'))
 $('squad-back').addEventListener('click', () => nav.back())
-$('join-back').addEventListener('click', () => nav.back())
 $('home').addEventListener('click', event => {
   event.preventDefault()
   nav.reset()
@@ -304,8 +273,8 @@ $('name').addEventListener('input', () => {
 
 $('lookup-form').addEventListener('submit', async event => {
   event.preventDefault()
-  const form = event.currentTarget
-  if (form.querySelector('button').disabled) return
+  const button = event.currentTarget.querySelector('button')
+  if (button.disabled) return
   if (composing || finishingEnter) return
   const name = $('name').value.trim().normalize('NFC')
   if (!name) {
@@ -316,10 +285,10 @@ $('lookup-form').addEventListener('submit', async event => {
   const token = ++lookupToken
   $('lookup-error').textContent = ''
   $('name').removeAttribute('aria-invalid')
-  busy(form, true)
+  busy(button, true)
   const result = await post('/api/lookup', {name})
   if (token !== lookupToken) return
-  busy(form, false)
+  busy(button, false)
   if (result.error || !result.role) {
     $('lookup-error').textContent = result.error || '배정 정보를 확인할 수 없어요. 운영진에게 문의해 주세요.'
     $('name').setAttribute('aria-invalid','true')
@@ -331,27 +300,22 @@ $('lookup-form').addEventListener('submit', async event => {
   render(result)
 })
 
-$('join-form').addEventListener('submit', async event => {
-  event.preventDefault()
-  const form = event.currentTarget
-  if (!participant || form.querySelector('button').disabled) return
+$('open-join').addEventListener('click', async event => {
+  const button = event.currentTarget
+  if (!participant || button.disabled || nav.view !== 'assignment') return
   const token = lookupToken
   $('join-error').textContent = ''
-  busy(form, true)
+  busy(button, true, '디스코드 여는 중…')
   const data = await post('/api/discord/start', {name: participant})
   if (token !== lookupToken) return
-  try {
-    const url = new URL(data.url)
-    if (url.origin === 'https://discord.com' && !url.username && !url.password &&
-        ['/oauth2/authorize','/oauth2/authorize/'].includes(url.pathname)) {
-      window.location.assign(url.href)
+  busy(button, false)
+  if (typeof data.url === 'string' && /^https:\/\/discord\.gg\/[a-zA-Z0-9_-]{4,64}$/.test(data.url)) {
+    try {
+      window.location.assign(data.url)
       return
+    } catch {
+      // A browser may block navigation. Keep the button available for a retry.
     }
-  } catch {
-    // A failed start returns an error message without an authorization URL.
   }
-  busy(form, false)
-  $('join-error').textContent = data.error || '디스코드 연결 주소를 확인할 수 없어요. 다시 시도해 주세요.'
+  $('join-error').textContent = data.error || '초대를 열지 못했어요. 다시 시도해 주세요.'
 })
-
-if (joinStatus !== null) showStatus(joinStatus)

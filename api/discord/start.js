@@ -1,15 +1,15 @@
-import { begin, origin, post, ready } from '../../lib/roster.js'
+import { waitUntil } from '@vercel/functions'
+import { post, ready } from '../../lib/roster.js'
+import { issueInvite, watchInvite } from '../../lib/discord.js'
 
-export default post('start', ({ res, row, error, send }) => {
-  if (!ready()) return error(503,'운영진이 디스코드 연결을 준비하고 있어요.')
-  const url = new URL('https://discord.com/oauth2/authorize')
-  url.search = new URLSearchParams({
-    client_id: process.env.DISCORD_CLIENT_ID,
-    response_type: 'code',
-    scope: 'identify guilds.join',
-    redirect_uri: origin()+'/api/discord/callback',
-    state: begin(res,row),
-    prompt: 'consent'
-  })
-  return send({ url: url.href })
+export default post('start', async ({ row, error, send }) => {
+  if (!ready()) return error(503,'디스코드 초대를 준비하고 있어요.')
+  try {
+    const { url, markerId } = await issueInvite(row)
+    waitUntil(watchInvite(row,markerId).catch(()=>console.warn('CBW: assignment deferred')))
+    return send({url})
+  } catch (e) {
+    console.warn('CBW: invite unavailable', Number(e.status)||0)
+    return error(503,'초대를 만들지 못했어요. 잠시 후 다시 눌러 주세요.')
+  }
 })
