@@ -1,18 +1,50 @@
-import { timingSafeEqual } from 'node:crypto'
-import { details, origin, post } from '../lib/roster.js'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { details, mac, origin, post } from '../lib/roster.js'
 
-function allowNames(body) {
-  if (body.includeTeam !== true) return false
-  const key = process.env.CBW_ROSTER_ACCESS
-  if (key === undefined) {
-    const host = new URL(origin()).hostname
-    return ['127.0.0.1','localhost'].includes(host) &&
-      process.env.NODE_ENV !== 'production' && !process.env.VERCEL && !process.env.VERCEL_ENV
-  }
-  if (key.length < 32 || typeof body.access !== 'string') return false
-  const expected = Buffer.from(key)
-  const supplied = Buffer.from(body.access)
-  return supplied.length === expected.length && timingSafeEqual(supplied,expected)
+const ttl = 600
+const previewSecret = randomBytes(32)
+
+function lookupKey(site) {
+  const { CBW_SESSION_SECRET: secret, NODE_ENV, VERCEL, VERCEL_ENV } = process.env
+  if (secret?.length >= 32) return secret
+  if (['127.0.0.1','localhost'].includes(site.hostname) && NODE_ENV !== 'production' && !VERCEL && !VERCEL_ENV)
+    return previewSecret
 }
 
-export default post('lookup', ({send,row,all,body}) => send(details(row,all,allowNames(body))))
+// One opaque cookie per lookup subject keeps different tabs independent.
+// This proves continuity between requests, not the participant's identity.
+function lookupSession(row) {
+  const site = new URL(origin())
+  const key = lookupKey(site)
+  if (!key) return null
+  const secure = site.protocol === 'https:'
+  const subject = JSON.stringify([site.origin,row.nameHash ?? row.name,row.team ?? null])
+  const suffix = mac('lookup:slot:'+subject,key).slice(0,22)
+  const name = (secure?'__Secure-':'')+'cbw-lookup-'+suffix
+  const sign = expiry=>mac('lookup:grant:'+expiry+':'+subject,key)
+  return {
+    issue(res) {
+      const expires = Date.now()+ttl*1000
+      res.setHeader('Set-Cookie',name+'='+expires+'.'+sign(expires)+
+        '; Path=/api/lookup; Max-Age='+ttl+'; HttpOnly; SameSite=Strict'+(secure?'; Secure':''))
+    },
+    valid(header='') {
+      const prefix = name+'='
+      const token = header.split(/;\s*/).find(v=>v.startsWith(prefix))?.slice(prefix.length)
+      if (!/^\d{13}\.[a-zA-Z0-9_-]{43}$/.test(token ?? '')) return false
+      const [expires,signature] = token.split('.')
+      return Number(expires)>Date.now() && timingSafeEqual(Buffer.from(signature),Buffer.from(sign(expires)))
+    }
+  }
+}
+
+export default function lookup(req,res) {
+  return post('lookup', ({send,row,all,body,error})=>{
+    const session = lookupSession(row)
+    const reveal = body.includeTeam === true
+    if (reveal && !session?.valid(req.headers.cookie)) return error(403,'이름을 다시 조회해 주세요.')
+    const result = details(row,all,reveal)
+    if (!reveal) session?.issue(res)
+    return send(result)
+  })(req,res)
+}

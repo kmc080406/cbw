@@ -1,13 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import lookup from '../api/lookup.js'
 import start from '../api/discord/start.js'
 import callback from '../api/discord/callback.js'
 import { protect } from '../lib/roster.js'
 
 const site = 'https://test.invalid'
-const access = randomBytes(32).toString('base64url')
 const demoCode = 'a-random-test-value-1245'
 const digest = createHash('sha256').update(demoCode).digest('hex')
 const fixtures = [
@@ -25,7 +24,6 @@ const guild = api+'/guilds/1583101646051741768'
 const tokenURL = 'https://discord.com/api/oauth2/token'
 const store = 'https://test.upstash.io'
 const env = {
-  CBW_ROSTER_ACCESS:access,
   CBW_ORIGIN:site, CBW_SESSION_SECRET:'0'.repeat(32), CBW_ROSTER_JSON:JSON.stringify(fixtures),
   DISCORD_CLIENT_ID:'12345678900000009',DISCORD_CLIENT_SECRET:'test-client',
   DISCORD_BOT_TOKEN:'test-token', BLOB_READ_WRITE_TOKEN:'', UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''
@@ -45,6 +43,15 @@ async function run(fn, data={}) {
   await fn(req,res)
   assert.match(headers['Cache-Control'],/no-store/)
   return { status:res.statusCode, data:res.data, headers }
+}
+async function lookupCookie(name,origin=site) {
+  const res=await run(lookup,{headers:{origin,'content-type':'application/json'},body:{name}})
+  assert.equal(res.status,200)
+  assert.ok(res.data.members.every(m=>m.name===null))
+  return res.headers['Set-Cookie']?.split(';')[0]
+}
+function reveal(name,cookie,origin=site) {
+  return run(lookup,{headers:{origin,cookie,'content-type':'application/json'},body:{name,includeTeam:true}})
 }
 async function auth(body={name:'Example A'}) {
   const {status,data,headers} = await run(start,{body})
@@ -244,59 +251,68 @@ test('explicit team lookup decrypts only the same team, coach last, no foreign m
   assert.equal(rows[0].nameHash,fresh[0].nameHash)
   rows.at(-1).nameEnc='broken'
   process.env.CBW_ROSTER_JSON=JSON.stringify(rows)
-  const show=(includeTeam,name='Example C')=>run(lookup,{body:{name,includeTeam,access}})
-  const hidden=await show('true')
+  const show=async(name='Example C')=>reveal(name,await lookupCookie(name))
+  const hidden=await run(lookup,{body:{name:'Example C',includeTeam:'true'}})
   assert.ok(hidden.data.members.every(m=>m.name===null))
-  const {data}=await show(true)
+  const {data}=await show()
   assert.deepEqual(data.members.map(m=>m.name),['Example B','Example A','Example C'])
   assert.equal(data.members.at(-1).position,'코치')
   assert.doesNotMatch(JSON.stringify(data),/Other|foreign|Hash|Enc|discordUsername|discordId|test_a/)
-  assert.deepEqual((await show(true,'Example D')).data.members,[])
-  assert.equal((await show(true,'Other Person')).status,503)
+  assert.deepEqual((await show('Example D')).data.members,[])
+  assert.equal((await show('Other Person')).status,503)
   rows[0].nameEnc=rows[1].nameEnc
   process.env.CBW_ROSTER_JSON=JSON.stringify(rows)
-  assert.equal((await show(true)).status,503)
+  assert.equal((await show()).status,503)
   process.env.CBW_ROSTER_JSON=JSON.stringify(rows.map(({nameEnc,...rest})=>rest))
-  const previous=await show(true)
+  const previous=await show()
   assert.ok(previous.data.members.every(m=>m.name===null))
   assert.equal(previous.data.members[0].nickname,'Demo')
-  delete process.env.CBW_SESSION_SECRET
-  process.env.CBW_ROSTER_JSON=JSON.stringify(plain)
-  assert.equal((await show(true)).data.members[0].name,'Example B')
 })
-test('team names require explicit access on hosted sites and fail closed on misconfiguration',async()=>{
-  const request = async (key,includeTeam=true) => {
-    const {status,data}=await run(lookup,{body:{name:'Example A',includeTeam,access:key}})
-    assert.equal(status,200)
-    assert.equal(data.members[0].nickname,'Demo')
-    assert.ok(data.discordReady)
-    return data.members.map(m=>m.name)
+test('lookup cookie requires same person and team, stays independent of Discord and other tabs',async()=>{
+  const first=await run(lookup)
+  assert.match(first.headers['Set-Cookie'],/^__Secure-cbw-lookup-.+; Path=\/api\/lookup; Max-Age=600; HttpOnly; SameSite=Strict; Secure$/)
+  assert.doesNotMatch(first.headers['Set-Cookie'],/Example|test_a|\bGEN\b/)
+  assert.equal((await run(lookup,{body:{name:'missing'}})).headers['Set-Cookie'],undefined)
+  const a=first.headers['Set-Cookie'].split(';')[0]
+  const b=await lookupCookie('Example B')
+  const discord=(await auth()).headers.cookie
+  assert.notEqual(a.split('=')[0],b.split('=')[0])
+  const jar=[discord,b,a].join('; ')
+  const seen=await reveal('  EXAMPLE A  ',jar)
+  assert.equal(seen.data.members[0].name,'Example B')
+  assert.equal(seen.headers['Set-Cookie'],undefined)
+  assert.equal((await reveal('Example B',jar)).status,200)
+  const changed=a.slice(0,-1)+(a.endsWith('z')?'x':'z')
+  for (const invalid of [undefined,'',b,changed,discord,'invalid']) {
+    const failed=await reveal('Example A',invalid)
+    assert.equal(failed.status,403)
+    assert.equal(failed.data.error,'이름을 다시 조회해 주세요.')
+    assert.equal(failed.headers['Set-Cookie'],undefined)
   }
-  const hidden=[null,null,null]
-  assert.deepEqual(await request(access),['Example B','Example A','Example C'])
-  const wrong=(access[0]==='x'?'y':'x')+access.slice(1)
-  for (const bad of [undefined,null,[],access.slice(1),wrong])
-    assert.deepEqual(await request(bad),hidden)
-  assert.deepEqual(await request(access,false),hidden)
-  process.env.CBW_ROSTER_ACCESS='short'
-  assert.deepEqual(await request('short'),hidden)
-  delete process.env.CBW_ROSTER_ACCESS
-  assert.deepEqual(await request(access),hidden)
-  assert.equal((await run(start)).status,200)
+  process.env.CBW_ROSTER_JSON=JSON.stringify(fixtures.map((p,i)=>i?p:{...p,team:'DK'}))
+  assert.equal((await reveal('Example A',a)).status,403)
+  process.env.CBW_ROSTER_JSON=env.CBW_ROSTER_JSON
+  const later=Date.now()+600001
+  test.mock.method(Date,'now',()=>later)
+  assert.equal((await reveal('Example A',a)).status,403)
 })
-test('absent access secret only allows local previews outside production',async()=>{
-  delete process.env.CBW_ROSTER_ACCESS
+test('local plaintext preview still requires a lookup and hosted sites never use its fallback secret',async()=>{
+  delete process.env.CBW_SESSION_SECRET
   const previous = ['NODE_ENV','VERCEL','VERCEL_ENV'].map(key=>[key,process.env[key]])
   try {
     for (const [key] of previous) delete process.env[key]
+    assert.equal(await lookupCookie('Example A'),undefined)
+    assert.equal((await reveal('Example A')).status,403)
     const origin = process.env.CBW_ORIGIN='http://127.0.0.1:4376'
-    const request=async()=>run(lookup,{headers:{origin,'content-type':'application/json'},body:{name:'Example A',includeTeam:true}})
-    assert.equal((await request()).data.members[0].name,'Example B')
+    const cookie=await lookupCookie('Example A',origin)
+    assert.match(cookie,/^cbw-lookup-/)
+    assert.equal((await reveal('Example A',undefined,origin)).status,403)
+    assert.equal((await reveal('Example A',cookie,origin)).data.members[0].name,'Example B')
     process.env.NODE_ENV='production'
-    assert.equal((await request()).data.members[0].name,null)
+    assert.equal((await reveal('Example A',cookie,origin)).status,403)
     process.env.NODE_ENV='development'
     process.env.VERCEL='1'
-    assert.equal((await request()).data.members[0].name,null)
+    assert.equal((await reveal('Example A',cookie,origin)).status,403)
   } finally {
     for (const [key,value] of previous) {
       if (value===undefined) delete process.env[key]

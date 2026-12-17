@@ -42,6 +42,7 @@
       <div id="profile">
         <div><span id="role-label">포지션</span><strong id="position"></strong></div>
         <div><span>닉네임</span><strong id="nickname"></strong></div>
+        <div><span>이름</span><strong id="player-name"></strong></div>
       </div>
       <button type="button" id="open-squad" class="line">팀원 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
       <button type="button" id="open-join" class="primary">디스코드 참여</button>
@@ -55,8 +56,8 @@
       </div>
       <p id="loading" role="status" hidden>명단을 불러오고 있어요.</p>
       <p id="squad-error" class="error" role="alert"></p>
+      <div id="member-labels" hidden><span>역할</span><span>닉네임</span><span>이름</span></div>
       <ul id="members"></ul>
-      <p id="names-help" hidden>실명은 참가자용 링크에서 확인할 수 있어요.</p>
       <button type="button" id="squad-back" class="back">돌아가기</button>
     </section>
 

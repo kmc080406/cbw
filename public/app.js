@@ -5,9 +5,8 @@ const teams = new Map([
   ['GEN','Gen.G'], ['BLG','Bilibili Gaming'], ['DK','Dplus KIA'], ['IG','Invictus Gaming'],
   ['T1','T1'], ['HLE','Hanwha Life Esports'], ['LYON','LYON']
 ])
-// Fragments stay out of server access logs and referrers. Never persist the
-// invitation, the participant name or any returned names in browser storage.
-const access = /^#[a-f0-9]{48}$/.test(location.hash) ? location.hash.slice(1) : ''
+// Older participant links still open the same page. Discard the obsolete key.
+if (/^#[a-f0-9]{48}$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search)
 const announcement = 'https://discord.com/channels/1583101646051741768/1583103604166758610'
 const statusText = new Map([
   ['success', ['디스코드 참여 완료', '대회 서버에서 공지사항과 경기 일정을 확인해 주세요.']],
@@ -25,7 +24,7 @@ function show(view) {
   if (view !== 'squad') {
     $('members').replaceChildren()
     $('squad-error').textContent = ''
-    $('names-help').hidden = true
+    $('member-labels').hidden = true
   }
   $(view).querySelector('h1').focus({preventScroll: true})
   window.scrollTo(0, 0)
@@ -80,6 +79,8 @@ function render(data) {
   $('role-label').textContent = data.role === '선수' ? '포지션' : '역할'
   $('position').textContent = data.position || data.role
   $('nickname').textContent = data.nickname || '—'
+  $('player-name').textContent = participant
+  $('player-name').classList.toggle('long', participant.length > 5)
   $('open-squad').hidden = !hasTeam
   $('squad-title').textContent = hasTeam ? data.team + ' 팀원' : '팀원'
   $('squad-crest').src = $('crest').src
@@ -105,7 +106,7 @@ function reset() {
   $('members').replaceChildren()
   $('squad-title').textContent = '팀원'
   $('assignment-title').textContent = $('nickname').textContent = $('join-help').textContent = ''
-  $('team-full').textContent = $('position').textContent = $('squad-error').textContent = ''
+  $('team-full').textContent = $('position').textContent = $('player-name').textContent = $('squad-error').textContent = ''
   $('crest').removeAttribute('src')
   $('squad-crest').removeAttribute('src')
   for (const form of document.forms) {
@@ -121,15 +122,15 @@ $('open-squad').addEventListener('click', async () => {
   $('loading').hidden = false
   $('members').replaceChildren()
   show('squad')
-  const data = await post('/api/lookup', {name: participant, includeTeam: true, access})
+  const data = await post('/api/lookup', {name: participant, includeTeam: true})
   if (token !== lookupToken) return
   $('loading').hidden = true
-  if (data.error || !data.members?.length || data.team !== $('assignment-title').textContent) {
+  if (data.error || !data.members?.length || data.team !== $('assignment-title').textContent ||
+      !data.members.every(member => !!member.name)) {
     $('squad-error').textContent = data.error || '명단을 다시 조회해 주세요.'
     return
   }
-  const withNames = data.members.every(member => !!member.name)
-  $('names-help').hidden = withNames
+  $('member-labels').hidden = false
   for (const member of data.members) {
     const li = document.createElement('li')
     const lane = document.createElement('span')
@@ -144,11 +145,9 @@ $('open-squad').addEventListener('click', async () => {
       mark.textContent = '나'
       nickname.append(mark)
     }
-    if (withNames) {
-      const name = document.createElement('b')
-      name.textContent = member.name
-      li.append(name)
-    }
+    const name = document.createElement('b')
+    name.textContent = member.name
+    li.append(name)
     $('members').append(li)
   }
 })
