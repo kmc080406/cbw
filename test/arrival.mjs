@@ -14,6 +14,8 @@ const store = 'https://test.upstash.io'
 const markerId = '3100000000000000001'
 const user = {id:'3200000000000000001',username:'different'}
 const endpoint = guild+'/members/'+user.id
+const listMembers = guild+'/members?limit=1000'
+const serverRoles = guild+'/roles/'
 const unrelated = '3300000000000000001'
 const baseRoles = [...roles,...teams,'운영진'].map((name,i)=>({
   name,id:String(3400000000000000000n+BigInt(i)),permissions:'0',managed:false
@@ -22,7 +24,8 @@ const roleId = name=>baseRoles.find(r=>r.name===name).id
 const player = {role:'선수',team:'GEN',position:'미드',nickname:'ExampleMid'}
 const options = {pause:async()=>{},timeout:1000}
 
-function setup(t, registration=player, {badInvite=false,conflict=false,rejected=false,ambiguous=false}={}) {
+function setup(t, registration=player, {badInvite=false,conflict=false,rejected=false,
+  ambiguous=false,unused=false,afterClear}={}) {
   Object.assign(process.env,{
     CBW_ORIGIN:tournamentSite, VERCEL_ENV:'production', CBW_SESSION_SECRET:'z'.repeat(32),
     DISCORD_BOT_TOKEN:'test-token', BLOB_READ_WRITE_TOKEN:'',
@@ -31,11 +34,13 @@ function setup(t, registration=player, {badInvite=false,conflict=false,rejected=
   const [row]=protect([{name:'Example Person',discordUsername:'old_handle',...registration}],
     process.env.CBW_SESSION_SECRET)
   const member={user,roles:[unrelated],pending:false,nick:null}
+  const members=[member]
+  const markers=new Map()
   if (conflict) member.roles.push(roleId('BLG'))
   const calls=[], unexpected=[]
   const at=url=>calls.filter(call=>call.url===url)
   const empty=()=>new Response(null,{status:204})
-  let marker
+  let issued=0
   t.mock.method(globalThis,'fetch',async(url,req={})=>{
     const method=req.method||'GET'
     const body=req.body && JSON.parse(req.body)
@@ -44,21 +49,22 @@ function setup(t, registration=player, {badInvite=false,conflict=false,rejected=
       return Response.json({result:rejected?0:1})
     if (req.headers.Authorization==='Bot test-token') {
       if (url===guild+'/roles' && method==='POST') {
-        marker={...body,id:markerId,managed:false}
+        const marker={...body,id:String(BigInt(markerId)+BigInt(issued++)),managed:false}
+        markers.set(marker.id,marker)
         return Response.json(marker)
       }
       if (url===guild+'/roles' && method==='GET')
-        return Response.json(marker ? [...baseRoles,marker] : baseRoles)
+        return Response.json([...baseRoles,...markers.values()])
+      if (url.startsWith(serverRoles) && method==='DELETE' && markers.delete(url.slice(serverRoles.length)))
+        return empty()
       if (url===invites && method==='POST') {
-        if (!badInvite) member.roles.push(markerId)
-        return Response.json({code:'Demo_123',channel:{id:entry},guild:{id:guildId},
-          roles:[{id:badInvite?roleId('운영진'):markerId}],max_age:180,max_uses:1})
-      }
-      if (url===guild+'/members?limit=1000' && method==='GET') {
-        const members=[member]
+        const [id]=body.role_ids
+        if (!badInvite && !unused) member.roles.push(id)
         if (ambiguous) members.push({...member,user:{id:'3200000000000000002'}})
-        return Response.json(members)
+        return Response.json({code:'Demo_'+(122+issued),channel:{id:entry},guild:{id:guildId},
+          roles:[{id:badInvite?roleId('운영진'):id}],max_age:180,max_uses:1})
       }
+      if (url===listMembers && method==='GET') return Response.json(members)
       if (url===endpoint && method==='GET') return Response.json(member)
       if (url===endpoint && method==='PATCH') {
         member.nick=body.nick
@@ -68,8 +74,10 @@ function setup(t, registration=player, {badInvite=false,conflict=false,rejected=
         member.roles.push(url.split('/').at(-1))
         return empty()
       }
-      if (url===endpoint+'/roles/'+markerId && method==='DELETE') {
-        member.roles=member.roles.filter(id=>id!==markerId)
+      if (url.startsWith(endpoint+'/roles/') && method==='DELETE' && markers.has(url.split('/').at(-1))) {
+        const target=url.split('/').at(-1)
+        member.roles=member.roles.filter(id=>id!==target)
+        afterClear?.(markers.get(target),members)
         return empty()
       }
       if (url===announcements && method==='POST') return Response.json({id:'3500000000000000001'})
@@ -78,7 +86,25 @@ function setup(t, registration=player, {badInvite=false,conflict=false,rejected=
     throw new Error('Unexpected offline request')
   })
   t.after(()=>assert.deepEqual(unexpected,[]))
-  return {row,member,calls,at}
+  return {row,member,calls,at,markers}
+}
+
+function assertCleaned(calls,id,unused=false) {
+  const removed=calls.filter(c=>c.url===serverRoles+id && c.method==='DELETE')
+  assert.equal(removed.length,1)
+  const end=calls.indexOf(removed[0])
+  const start=calls.findIndex(c=>unused ? c.url===invites && c.body.role_ids[0]===id :
+    c.url===endpoint+'/roles/'+id && c.method==='DELETE')
+  assert.ok(start>=0 && end>start)
+  const reads=calls.slice(start+1,end).filter(c=>c.method==='GET')
+  assert.ok(reads.some(c=>c.url===guild+'/roles'))
+  assert.ok(reads.some(c=>c.url===listMembers))
+}
+
+function expire(t,row,id) {
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  return watchInvite(row,id,{timeout:1000,pause:async ms=>{now+=ms}})
 }
 
 for (const registration of [player,{role:'코치',team:'T1',nickname:'ExampleCoach'},{role:'해설'}]) {
@@ -116,29 +142,32 @@ for (const registration of [player,{role:'코치',team:'T1',nickname:'ExampleCoa
     assert.ok(readback>calls.findLastIndex(c=>c.method==='PUT'))
     assert.ok(calls.indexOf(sent)>readback)
     assert.equal(at(endpoint+'/roles/'+markerId).filter(c=>c.method==='DELETE').length,1)
+    assertCleaned(calls,markerId)
   })
 }
 
 test('invite with a mismatched granted role is rejected before it can be handed out',async t=>{
-  const {row,at}=setup(t,player,{badInvite:true})
+  const {row,at,calls}=setup(t,player,{badInvite:true})
   await assert.rejects(issueInvite(row))
   assert.equal(at(invites).length,1)
   assert.equal(at(store).length,0)
   assert.equal(at(announcements).length,0)
+  if (at(serverRoles+markerId).length) assertCleaned(calls,markerId,true)
 })
 
-test('reissued invite reuses the marker and does not announce an already assigned member again',async t=>{
+test('reissued invite uses a fresh marker without a duplicate welcome or team change',async t=>{
   const {row,at,calls}=setup(t)
   const first=await issueInvite(row)
   assert.equal(await watchInvite(row,first.markerId,options),'success')
   const again=await issueInvite(row)
-  assert.equal(again.markerId,first.markerId)
-  assert.equal(at(guild+'/roles').filter(c=>c.method==='POST').length,1)
+  assert.notEqual(again.markerId,first.markerId)
+  assert.equal(at(guild+'/roles').filter(c=>c.method==='POST').length,2)
   assert.equal(at(invites).length,2)
   assert.equal(await watchInvite(row,again.markerId,options),'success')
   assert.equal(at(endpoint).filter(c=>c.method==='PATCH').length,1)
   assert.equal(calls.filter(c=>c.method==='PUT').length,2)
-  assert.equal(at(endpoint+'/roles/'+markerId).filter(c=>c.method==='DELETE').length,2)
+  assertCleaned(calls,first.markerId)
+  assertCleaned(calls,again.markerId)
   assert.equal(at(announcements).length,1)
 })
 
@@ -153,6 +182,7 @@ for (const opt of ['conflict','rejected']) {
       .map(c=>[c.method,c.url]),[['DELETE',endpoint+'/roles/'+markerId]])
     assert.equal(at(announcements).length,0)
     assert.equal(at(store).length,opt==='rejected'?1:0)
+    assertCleaned(calls,markerId)
   })
 }
 
@@ -161,6 +191,7 @@ test('ambiguous invite is never assigned by join order',async t=>{
   const invite=await issueInvite(row)
   assert.equal(await watchInvite(row,invite.markerId,options),'ambiguous')
   assert.ok(!calls.some(c=>c.url.startsWith(guild+'/members/')))
+  assert.ok(!calls.some(c=>c.method==='DELETE'))
   assert.equal(at(store).length,0)
   assert.equal(at(announcements).length,0)
 })
@@ -169,11 +200,42 @@ test('expired invite does not claim a pending member or send a welcome',async t=
   const {row,member,at,calls}=setup(t)
   const invite=await issueInvite(row)
   member.pending=true
-  let now=Date.now()
-  t.mock.method(Date,'now',()=>now)
-  const pause=async ms=>{now+=ms}
-  assert.equal(await watchInvite(row,invite.markerId,{timeout:1000,pause}),'expired')
+  assert.equal(await expire(t,row,invite.markerId),'expired')
   assert.ok(!calls.some(c=>c.url.startsWith(guild+'/members/')))
+  assert.ok(!calls.some(c=>c.method==='DELETE'))
   assert.equal(at(store).length,0)
   assert.equal(at(announcements).length,0)
+})
+
+test('unused expiry removes only its own receipt, leaving an independent invite intact',async t=>{
+  const {row,calls,at,markers}=setup(t,player,{unused:true})
+  const first=await issueInvite(row)
+  const second=await issueInvite(row)
+  assert.notEqual(first.markerId,second.markerId)
+  assert.equal(await expire(t,row,first.markerId),'expired')
+  assertCleaned(calls,first.markerId,true)
+  assert.deepEqual([...markers.keys()],[second.markerId])
+  assert.equal(calls.filter(c=>c.method==='DELETE').length,1)
+  assert.equal(at(store).length,0)
+  assert.equal(at(announcements).length,0)
+})
+
+for (const [condition,afterClear] of [
+  ['renamed',marker=>{marker.name='Repurposed'}],
+  ['privileged',marker=>{marker.permissions='8'}],
+  ['managed',marker=>{marker.managed=true}],
+  ['not verifiably empty due to a missing role list',(_marker,members)=>{members.push({})}],
+  ['not verifiably empty due to pagination',(_marker,members)=>{
+    members.push(...Array.from({length:999},()=>({roles:[]})))
+  }],
+  ['occupied again',(marker,members)=>{
+    members.push({user:{id:'3200000000000000002',bot:true},roles:[marker.id]})
+  }]
+]) test('post-assignment cleanup preserves a receipt that is '+condition,async t=>{
+  const {row,at,markers}=setup(t,player,{afterClear})
+  const invite=await issueInvite(row)
+  assert.equal(await watchInvite(row,invite.markerId,options),'success')
+  assert.equal(at(endpoint+'/roles/'+markerId).filter(c=>c.method==='DELETE').length,1)
+  assert.equal(at(serverRoles+markerId).filter(c=>c.method==='DELETE').length,0)
+  assert.ok(markers.has(markerId))
 })
