@@ -1,7 +1,8 @@
 // Optional preflight. No participant credentials, memberships or roles are modified.
 import { assignment } from './lib/discord.js'
 import { roster, ready, roles, teams } from './lib/roster.js'
-import { put, get, del } from '@vercel/blob'
+import { put, get, del, head } from '@vercel/blob'
+import { writeRevision } from './lib/bindings.js'
 import { randomUUID } from 'node:crypto'
 
 const env = process.env
@@ -45,15 +46,18 @@ const sample = await discord('/v10/guilds/'+guild+'/members?limit=1','member acc
 check(Array.isArray(sample) && sample.length===1,'member access')
 console.log('CBW: direct invite member access verified')
 if (env.BLOB_READ_WRITE_TOKEN) {
-  const path = 'cbw/preflight/' + randomUUID() + '.txt'
-  const write = data => put(path, 'test', {access:'private',addRandomSuffix:false,...data})
+  const path = 'cbw/preflight/' + randomUUID() + '.json'
+  const payload = JSON.stringify(Array.from({length:37},()=>[randomUUID(),randomUUID()]))
+  const write = data => put(path, payload, {access:'private',addRandomSuffix:false,contentType:'application/json',...data})
   try {
     let result = await write({allowOverwrite:false})
     try {
-      result = await write({ifMatch:result.etag,allowOverwrite:true})
+      const first = await get(path,{access:'private',useCache:false})
+      check(first?.statusCode===200 && await new Response(first.stream).text()===payload,'full-size read')
+      result = await write({ifMatch:await writeRevision({head},path,first.blob.etag)})
       const read = await get(path,{access:'private',useCache:false})
-      check(read?.statusCode===200 && read.blob.etag===result.etag &&
-        await new Response(read.stream).text()==='test','private store read')
+      check(read?.statusCode===200 && await writeRevision({head},path,read.blob.etag)===result.etag &&
+        await new Response(read.stream).text()===payload,'private store read')
     } finally {
       await del(result.url, {ifMatch:result.etag})
     }

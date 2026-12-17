@@ -60,6 +60,38 @@ test('workers cannot lose updates at create or ETag conflicts',async()=>{
   assert.ok(db.collisions>=3)
 })
 
+test('compressed reads still allow the twelfth connection without overwriting an intervening claim',async()=>{
+  const pairs=Array.from({length:11},(_,i)=>[hash('seat'+i),hash('account'+i)])
+  let revision=1, reads=0, writes=0
+  const storage={
+    async get(){
+      const body=JSON.stringify(pairs)
+      assert.ok(body.length>1024)
+      reads++
+      return {statusCode:200,stream:new Response(body).body,
+        blob:{etag:'W/"'+revision+'"',size:body.length}}
+    },
+    async head(){
+      if (reads===1) {
+        pairs.push([hash('concurrent'),hash('winner')])
+        revision++
+      }
+      return {etag:'"'+revision+'"'}
+    },
+    async put(key,body,options){
+      assert.equal(options.ifMatch,'"2"')
+      const after=JSON.parse(body)
+      assert.deepEqual(after.slice(0,12),pairs)
+      assert.deepEqual(after[12],[hash('next'),hash('player')])
+      writes++
+    }
+  }
+  const bind=createBlobBinder(storage,instant)
+  assert.equal(await bind(hash('next'),hash('player')),true)
+  assert.equal(reads,2)
+  assert.equal(writes,1)
+})
+
 test('invalid inputs, corrupted data and permanent failures cannot overwrite claims',async()=>{
   const db=mock()
   const bind=createBlobBinder(db,instant)
