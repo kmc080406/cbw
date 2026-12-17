@@ -1,0 +1,12 @@
+{
+  "name": "cbw-2026",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local scripts/dev.mjs",
+    "start": "node scripts/dev.mjs",
+    "test": "node --test"
+  }
+}

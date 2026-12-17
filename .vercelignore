@@ -1,0 +1,15 @@
+.env
+.env.*
+*.log
+*.pem
+*.key
+*.csv
+*.xlsx
+*.zip
+private/
+*.private.*
+*roster*.json
+*codes*.json
+test/
+scripts/
+coverage/

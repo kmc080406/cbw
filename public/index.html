@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>내 팀 찾기 · 청북고 e스포츠 대회</title>
+  <link rel="icon" href="/cbw.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="/" aria-label="CBW 처음으로"><img src="/cbw.png" alt="CBW" width="62" height="31"></a>
+      <span>2026 청북고 e스포츠 대회</span>
+    </header>
+    <section id="lookup" aria-labelledby="intro-title">
+      <h1 id="intro-title" tabindex="-1">내 팀 찾기</h1>
+      <p id="instructions">신청서에 적은 이름을 입력해 주세요.</p>
+      <form id="lookup-form" autocomplete="off">
+        <input id="name" type="text" required maxlength="64" placeholder="이름" aria-label="참가자 이름"
+          autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+          aria-describedby="instructions lookup-error">
+        <p class="error" id="lookup-error" role="alert"></p>
+        <button class="primary" type="submit"><span>조회하기</span></button>
+      </form>
+    </section>
+
+    <section id="assignment" hidden aria-labelledby="assignment-title">
+      <div class="identity">
+        <img id="crest" alt="">
+        <div>
+          <h1 id="assignment-title" tabindex="-1"></h1>
+          <p id="nickname"></p>
+        </div>
+      </div>
+      <button type="button" id="open-squad" class="line">팀원 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <button type="button" id="open-join" class="primary">디스코드 참여</button>
+      <button type="button" id="reset" class="back">다시 조회</button>
+    </section>
+
+    <section id="squad" hidden aria-labelledby="squad-title">
+      <h1 id="squad-title" tabindex="-1">팀원</h1>
+      <ul id="members"></ul>
+      <button type="button" id="squad-back" class="back">돌아가기</button>
+    </section>
+
+    <section id="join" hidden aria-labelledby="join-title">
+      <h1 id="join-title" tabindex="-1">디스코드 참여</h1>
+      <p id="join-help"></p>
+      <form id="join-form" autocomplete="off">
+        <div id="code-wrap" hidden>
+          <input id="code" type="text" autocomplete="off" autocapitalize="off" maxlength="128"
+            aria-label="개인 참가 코드" placeholder="개인 참가 코드" spellcheck="false" aria-describedby="join-help join-error">
+        </div>
+        <p class="error" role="alert" id="join-error"></p>
+        <button type="submit" class="primary" disabled><span>디스코드 연결하기</span></button>
+      </form>
+      <button type="button" id="join-back" class="back">돌아가기</button>
+    </section>
+
+    <section id="outcome" hidden aria-labelledby="outcome-title">
+      <h1 id="outcome-title" tabindex="-1"></h1>
+      <p id="outcome-detail"></p>
+      <a class="primary" href="/" id="next"><span></span></a>
+    </section>
+    <noscript>팀 조회를 위해 자바스크립트를 켜 주세요.</noscript>
+  </main>
+</body>
+</html>
