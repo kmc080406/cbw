@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="청북고 e스포츠 대회 2026">
   <meta property="og:description" content="팀 배정 확인 · 디스코드 참여">
-  <meta property="og:image" content="https://cbw-2026.vercel.app/tournament.jpg">
+  <meta property="og:image" content="https://cbw-2026.vercel.app/tournament.jpg?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="청북고 e스포츠 대회 2026 · League of Legends">
@@ -20,6 +20,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/cbw.png">
   <link rel="preload" href="/stage-800.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/finals-cup.webp" as="image" fetchpriority="high">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -27,24 +28,36 @@
   <main>
     <header>
       <a id="home" href="/" aria-label="CBW 처음으로"><img src="/cbw.svg" alt="CBW" width="102" height="24"><span class="year">2026</span></a>
-      <span class="game" lang="en">League of Legends</span>
+      <nav aria-label="대회 정보">
+        <button type="button" id="guide-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-13 5h.5m3.5 0h.5m3.5 0h.5"/></svg>대회 안내</button>
+        <a class="notice" id="notice" href="https://discord.com/channels/1583101646051741768/1583103604166758610" target="_blank" rel="noopener noreferrer">공지사항 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      </nav>
     </header>
     <div class="stage">
-    <aside aria-hidden="true"><img id="emblem" src="/cup.svg" width="272" height="272" alt=""></aside>
+    <aside aria-hidden="true">
+      <img id="trophy" src="/finals-cup.webp" width="1024" height="1024" fetchpriority="high" alt="">
+      <div class="club-art" hidden>
+        <span id="watermark"></span>
+        <img id="emblem" width="392" height="392" alt="">
+      </div>
+    </aside>
     <section id="lookup" aria-labelledby="intro-title">
+      <div class="eyebrow" lang="en">League of Legends</div>
       <h1 id="intro-title" tabindex="-1">청북고 <span>e스포츠 대회</span></h1>
       <p id="instructions">참가 신청 설문에 적은 이름을 그대로 입력해 주세요.</p>
-      <form id="lookup-form" autocomplete="off">
-        <input id="name" type="text" required maxlength="64" placeholder="이름" aria-label="참가자 이름"
+      <form id="lookup-form" autocomplete="off" novalidate>
+        <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
+        <input id="name" type="text" required maxlength="64" placeholder="이름 입력" aria-label="참가자 이름"
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
           aria-describedby="instructions lookup-error">
+        </div>
         <p class="error" id="lookup-error" role="alert"></p>
         <button class="primary" type="submit"><span>배정 확인하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       </form>
-      <a class="shortcut" id="notice" href="https://discord.com/channels/1583101646051741768/1583103604166758610" target="_blank" rel="noopener noreferrer">이미 참여했다면 공지사항 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
     </section>
 
     <section id="assignment" hidden aria-labelledby="assignment-title">
+      <div class="eyebrow" id="lineup-title" lang="en">Team assignment</div>
       <div class="identity">
         <img id="crest" alt="">
         <div>
@@ -57,13 +70,17 @@
         <div><span>닉네임</span><strong id="nickname"></strong></div>
         <div><span>이름</span><strong id="player-name"></strong></div>
       </div>
-      <button type="button" id="open-squad" class="line">팀원 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-      <button type="button" id="open-join" class="primary discord">디스코드 참여</button>
+      <div class="actions">
+        <button type="button" id="open-squad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M5 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0Zm11-3a3.5 3.5 0 0 1 0 6.5M18 14a5 5 0 0 1 4 5v2"/></svg>팀원 보기</button>
+        <button type="button" id="pass-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM6 15l4-4 4 4 2-2 2 2M15.5 9h.1"/></svg>내 카드</button>
+      </div>
+      <button type="button" id="open-join" class="primary discord"><svg viewBox="0 0 24 24" aria-hidden="true" class="discord-mark" fill-rule="evenodd"><path d="M20.1 4.5a18.8 18.8 0 0 0-4.6-1.4l-.6 1.3a17 17 0 0 0-5.8 0l-.6-1.3a18.8 18.8 0 0 0-4.6 1.4C1 9 .1 13.1.5 17.2a19 19 0 0 0 5.6 2.9l1.1-1.8a11 11 0 0 1-1.8-.9l.5-.4a13.4 13.4 0 0 0 12.2 0l.5.4c-.6.4-1.2.7-1.8.9l1.1 1.8c2-.6 3.9-1.6 5.6-2.9.4-5.1-.8-9-3.4-12.7ZM8.2 15c-1.2 0-2.1-1.1-2.1-2.5s.9-2.5 2.1-2.5c1.2 0 2.2 1.1 2.2 2.5S9.4 15 8.2 15Zm7.6 0c-1.2 0-2.2-1.1-2.2-2.5s1-2.5 2.2-2.5c1.2 0 2.1 1.1 2.1 2.5s-.9 2.5-2.1 2.5Z"/></svg>디스코드 참여</button>
       <a id="team-link" class="shortcut" href="/" target="_blank" rel="noopener noreferrer" hidden></a>
       <button type="button" id="reset" class="back">다시 조회</button>
     </section>
 
     <section id="squad" hidden aria-labelledby="squad-title">
+      <div class="eyebrow" lang="en">Official roster</div>
       <div class="squad-head">
         <img id="squad-crest" alt="" width="44" height="44">
         <h1 id="squad-title" tabindex="-1">팀원</h1>
@@ -76,6 +93,7 @@
     </section>
 
     <section id="join" hidden aria-labelledby="join-title">
+      <div id="join-profile" class="joined"></div>
       <h1 id="join-title" tabindex="-1">디스코드 참여</h1>
       <p id="join-help"></p>
       <form id="join-form" autocomplete="off">
@@ -84,27 +102,49 @@
             aria-label="개인 참가 코드" placeholder="개인 참가 코드" spellcheck="false" aria-describedby="join-help join-error">
         </div>
         <p class="error" role="alert" id="join-error"></p>
-        <button type="submit" class="primary discord" disabled><span>디스코드 연결하기</span></button>
+        <button type="submit" class="primary discord" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="discord-mark" fill-rule="evenodd"><path d="M20.1 4.5a18.8 18.8 0 0 0-4.6-1.4l-.6 1.3a17 17 0 0 0-5.8 0l-.6-1.3a18.8 18.8 0 0 0-4.6 1.4C1 9 .1 13.1.5 17.2a19 19 0 0 0 5.6 2.9l1.1-1.8a11 11 0 0 1-1.8-.9l.5-.4a13.4 13.4 0 0 0 12.2 0l.5.4c-.6.4-1.2.7-1.8.9l1.1 1.8c2-.6 3.9-1.6 5.6-2.9.4-5.1-.8-9-3.4-12.7ZM8.2 15c-1.2 0-2.1-1.1-2.1-2.5s.9-2.5 2.1-2.5c1.2 0 2.2 1.1 2.2 2.5S9.4 15 8.2 15Zm7.6 0c-1.2 0-2.2-1.1-2.2-2.5s1-2.5 2.2-2.5c1.2 0 2.1 1.1 2.1 2.5s-.9 2.5-2.1 2.5Z"/></svg><span>디스코드 연결하기</span></button>
       </form>
       <button type="button" id="join-back" class="back">돌아가기</button>
     </section>
 
     <section id="outcome" hidden aria-labelledby="outcome-title">
+      <div id="outcome-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 6"/></svg></div>
       <h1 id="outcome-title" tabindex="-1"></h1>
       <p id="outcome-detail"></p>
-      <a class="primary" href="/" id="next"><span></span></a>
+      <a class="primary" href="/" id="next"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
     </section>
     </div>
     <footer aria-label="참가 팀">
-      <img src="/teams/GEN.png" alt="GEN">
-      <img src="/teams/BLG.png" alt="BLG">
-      <img src="/teams/DK.png" alt="DK">
-      <img src="/teams/IG.png" alt="IG">
-      <img src="/teams/T1.png" alt="T1">
-      <img src="/teams/HLE.png" alt="HLE">
-      <img src="/teams/LYON.png" alt="LYON">
+      <div><img src="/teams/GEN.png" alt="GEN"><span aria-hidden="true">GEN</span></div>
+      <div><img src="/teams/BLG.png" alt="BLG"><span aria-hidden="true">BLG</span></div>
+      <div><img src="/teams/DK.png" alt="DK"><span aria-hidden="true">DK</span></div>
+      <div><img src="/teams/IG.png" alt="IG"><span aria-hidden="true">IG</span></div>
+      <div><img src="/teams/T1.png" alt="T1"><span aria-hidden="true">T1</span></div>
+      <div><img src="/teams/HLE.png" alt="HLE"><span aria-hidden="true">HLE</span></div>
+      <div><img src="/teams/LYON.png" alt="LYON"><span aria-hidden="true">LYON</span></div>
     </footer>
     <noscript>팀 조회를 위해 자바스크립트를 켜 주세요.</noscript>
   </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <button class="close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    <div class="eyebrow">CBW 2026</div>
+    <h2 id="guide-title">대회 안내</h2>
+    <dl>
+      <dt>대회 기간</dt>
+      <dd>2026년 12월 19일 ~ 2027년 1월 1일<br>주말과 공휴일에만 진행해요.</dd>
+      <dt>팀 배정</dt>
+      <dd>신청서에 쓴 이름으로 역할을 확인하세요. 선수와 코치는 팀원 보기에서 같은 팀의 명단을 볼 수 있어요.</dd>
+      <dt>디스코드 입장</dt>
+      <dd>디스코드 참여를 누르고 신청한 계정으로 승인하세요. 코드 입력칸이 보이면 운영진이 보낸 개인 코드를 입력하세요.</dd>
+    </dl>
+    <a class="primary" id="schedule" href="https://discord.com/channels/1583101646051741768/1583103618771583129" target="_blank" rel="noopener noreferrer">디스코드에서 경기 일정 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  </dialog>
+  <dialog id="pass" aria-labelledby="pass-title">
+    <button class="close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    <h2 id="pass-title">내 대회 카드</h2>
+    <p role="status" id="pass-status"></p>
+    <img id="card" width="1080" height="1350" alt="내 대회 카드 미리보기" hidden>
+    <a id="download" class="primary" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>이미지 저장</a>
+  </dialog>
 </body>
 </html>

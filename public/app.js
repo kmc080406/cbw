@@ -1,10 +1,9 @@
 import { createNavigation } from './navigation.js'
 
+import { clubs, positions, makePass } from './pass.js'
+
 const $ = id => document.getElementById(id)
-const teams = new Map([
-  ['GEN','Gen.G'], ['BLG','Bilibili Gaming'], ['DK','Dplus KIA'], ['IG','Invictus Gaming'],
-  ['T1','T1'], ['HLE','Hanwha Life Esports'], ['LYON','LYON']
-])
+const teams = new Map([...clubs].map(([code, [name]]) => [code,name]))
 const announcement = $('notice').href
 const channelByRole = new Map([
   ['GEN','1583102670095388813'], ['BLG','1583102893358055616'],
@@ -22,8 +21,77 @@ const statusText = new Map([
 ])
 let participant = ''
 let lookupToken = 0
+let passInfo = null
+let passUrl = ''
+let previewRequest = 0
+
+function clearPass() {
+  previewRequest++
+  if (passUrl) URL.revokeObjectURL(passUrl)
+  passUrl = ''
+  $('card').hidden = $('download').hidden = true
+  $('card').removeAttribute('src')
+  $('download').removeAttribute('href')
+  $('pass-status').textContent = ''
+}
+
+async function previewPass() {
+  if (!passInfo || $('pass').open) return
+  const info = passInfo
+  clearPass()
+  const request = previewRequest
+  $('pass-status').textContent = '카드를 만들고 있어요…'
+  $('pass').showModal()
+  try {
+    const file = await makePass(info)
+    if (request !== previewRequest || !$('pass').open) return
+    const src = await new Promise((resolve,reject) => {
+      const reader = new FileReader()
+      reader.onerror = reject
+      reader.onload = () => resolve(reader.result)
+      reader.readAsDataURL(file)
+    })
+    if (request !== previewRequest || !$('pass').open) return
+    $('card').src = src
+    await $('card').decode()
+    if (request !== previewRequest || !$('pass').open) return
+    passUrl = URL.createObjectURL(file)
+    $('download').href = passUrl
+    $('download').download = 'CBW-2026-' + (info.team || 'CAST') + '.png'
+    $('card').hidden = $('download').hidden = false
+    $('pass-status').textContent = '실명은 카드에 표시되지 않아요.'
+  } catch {
+    if (request === previewRequest) $('pass-status').textContent = '카드를 만들지 못했어요. 창을 닫고 다시 시도해 주세요.'
+  }
+}
+
+$('guide-open').addEventListener('click', () => $('guide').showModal())
+$('pass-open').addEventListener('click', previewPass)
+$('pass').addEventListener('close', () => { if (!$('pass').open) clearPass() })
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector('.close').addEventListener('click', () => dialog.close())
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return
+    const r = dialog.getBoundingClientRect()
+    if (event.clientX < r.left || event.clientX > r.right ||
+        event.clientY < r.top || event.clientY > r.bottom) dialog.close()
+  })
+}
+
+function roleIcon(label) {
+  const d = positions.get(label)?.[1]
+  if (!d) return null
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 32 32')
+  svg.setAttribute('aria-hidden','true')
+  const path = document.createElementNS(svg.namespaceURI,'path')
+  path.setAttribute('d',d)
+  svg.append(path)
+  return svg
+}
 
 function show(view) {
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close()
   for (const id of ['lookup', 'assignment', 'squad', 'join', 'outcome']) $(id).hidden = id !== view
   if (view !== 'squad') {
     $('members').replaceChildren()
@@ -31,12 +99,14 @@ function show(view) {
     $('member-labels').hidden = true
   }
   document.body.dataset.view = view
+  if (view === 'join') $('code').removeAttribute('aria-invalid')
   $(view).querySelector('h1').focus({preventScroll: true})
   window.scrollTo(0, 0)
 }
 
 function showStatus(key) {
   const [title, detail] = statusText.get(key) || statusText.get('error')
+  $('outcome-icon').hidden = key !== 'success'
   $('outcome-title').textContent = title
   $('outcome-detail').textContent = detail
   $('next').querySelector('span').textContent = key === 'success' ? '공지사항 열기' : '다시 조회하기'
@@ -76,6 +146,13 @@ async function post(url, body) {
 
 function render(data) {
   const hasTeam = teams.has(data.team)
+  const color = clubs.get(data.team)?.[1] || '#b9d9ff'
+  passInfo = { team: hasTeam ? data.team : null, fullName: teams.get(data.team),
+    nickname: data.nickname, role: data.role, position: data.position, color }
+  document.body.dataset.club = hasTeam ? data.team : 'CAST'
+  document.body.style.setProperty('--club', color)
+  $('lineup-title').textContent = hasTeam ? 'Team assignment' : 'Broadcast team'
+  $('join-profile').textContent = [data.team, data.position || data.role, data.nickname].filter(Boolean).join('   /   ')
   $('crest').src = hasTeam ? '/teams/' + data.team + '.png' : '/cbw.png'
   $('assignment-title').textContent = hasTeam ? data.team : data.role
   $('team-full').textContent = hasTeam ? teams.get(data.team) : '청북고 e스포츠 대회'
@@ -83,14 +160,18 @@ function render(data) {
   $('profile').hidden = !hasTeam
   $('role-label').textContent = data.role === '선수' ? '포지션' : '역할'
   $('position').textContent = data.position || data.role
+  const icon = roleIcon(data.position)
+  if (icon) $('position').prepend(icon)
   $('nickname').textContent = data.nickname || '—'
   $('player-name').textContent = participant
   $('player-name').classList.toggle('long', participant.length > 5)
   $('open-squad').hidden = !hasTeam
   $('squad-title').textContent = hasTeam ? data.team + ' 팀원' : '팀원'
   $('squad-crest').src = $('crest').src
-  $('emblem').src = hasTeam ? $('crest').src : '/cup.svg'
-  $('emblem').classList.toggle('club',hasTeam)
+  $('emblem').src = $('crest').src
+  $('watermark').textContent = hasTeam ? data.team : ''
+  $('trophy').hidden = hasTeam
+  $('emblem').parentElement.hidden = !hasTeam
   const channel = channelByRole.get(data.team || data.role)
   const jump = $('team-link')
   jump.hidden = !channel
@@ -124,8 +205,14 @@ function reset() {
   $('squad-title').textContent = '팀원'
   $('assignment-title').textContent = $('nickname').textContent = $('join-help').textContent = ''
   $('team-full').textContent = $('position').textContent = $('player-name').textContent = $('squad-error').textContent = ''
-  $('emblem').src = '/cup.svg'
-  $('emblem').classList.remove('club')
+  passInfo = null
+  clearPass()
+  delete document.body.dataset.club
+  document.body.style.removeProperty('--club')
+  $('emblem').removeAttribute('src')
+  $('emblem').parentElement.hidden = true
+  $('trophy').hidden = false
+  $('watermark').textContent = $('join-profile').textContent = ''
   document.querySelectorAll('footer .chosen').forEach(el=>el.classList.remove('chosen'))
   $('team-link').hidden = true
   $('team-link').removeAttribute('href')
@@ -159,6 +246,8 @@ async function openSquad() {
     const lane = document.createElement('span')
     const nickname = document.createElement('strong')
     lane.textContent = member.position
+    const icon = roleIcon(member.position)
+    if (icon) lane.prepend(icon)
     nickname.textContent = member.nickname || '—'
     li.append(lane, nickname)
     if (member.role === data.role && member.nickname === data.nickname) {
@@ -188,6 +277,10 @@ const nav = createNavigation(view => {
 })
 
 $('open-squad').addEventListener('click', () => nav.open('squad'))
+$('code').addEventListener('input', () => {
+  $('code').removeAttribute('aria-invalid')
+  $('join-error').textContent = ''
+})
 $('open-join').addEventListener('click', () => nav.open('join'))
 $('squad-back').addEventListener('click', () => nav.back())
 $('join-back').addEventListener('click', () => nav.back())
@@ -253,6 +346,10 @@ $('join-form').addEventListener('submit', async event => {
     // A failed start returns an error message without an authorization URL.
   }
   busy(form, false)
+  if (!$('code').disabled) {
+    $('code').setAttribute('aria-invalid','true')
+    $('code').focus({preventScroll:true})
+  }
   $('join-error').textContent = data.error || '디스코드 연결 주소를 확인할 수 없어요. 다시 시도해 주세요.'
 })
 
