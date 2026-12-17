@@ -18,7 +18,7 @@ export default async function callback(req,res) {
     const row = resolve(req,params.get('state'))
     if (!row) return finish('expired')
     setCookie(res)
-    if (!ready(row) || limited(req,'callback')) return finish('unavailable')
+    if (!ready() || limited(req,'callback')) return finish('unavailable')
     const code = params.get('code')
     if (params.has('iss') && params.get('iss') !== 'https://discord.com') return finish('error')
     if (params.get('error') === 'access_denied') return finish('cancelled')

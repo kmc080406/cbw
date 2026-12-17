@@ -25,7 +25,7 @@ const store = 'https://test.upstash.io'
 const env = {
   CBW_ORIGIN:site, CBW_SESSION_SECRET:'0'.repeat(32), CBW_ROSTER_JSON:JSON.stringify(fixtures),
   DISCORD_CLIENT_ID:'12345678900000009',DISCORD_CLIENT_SECRET:'test-client',
-  DISCORD_BOT_TOKEN:'test-token', BLOB_READ_WRITE_TOKEN:'', UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''
+  DISCORD_BOT_TOKEN:'test-token', BLOB_READ_WRITE_TOKEN:'', UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'
 }
 
 test.beforeEach(() => Object.assign(process.env,env))
@@ -210,7 +210,7 @@ test('welcome is suppressed on previews and non-tournament origins',async t=>{
   assert.equal(arrivals().length,0)
 })
 for (const [condition,options,status] of [
-  ['account mismatch',{user:{...player,username:'other'}},'mismatch'],
+  ['non-human account',{user:{...player,bot:true}},'mismatch'],
   ['role conflict',{memberRoles:[fakeRoles[2].id]},'mismatch'],
   ['pending membership',{pending:true},'pending'],
   ['missing role on readback',{skipRole:true},'assignment']
@@ -296,7 +296,6 @@ for (const [target,verb,status,label] of [
   [memberURL+'/roles/'+fakeRoles[0].id,'PUT',429,'throttled'],
   [memberURL+'/roles/'+fakeRoles[0].id,'PUT',403,'assignment']
 ]) test('only a fixed '+label+' result on '+verb+' '+status,async()=>{
-  Object.assign(process.env,{UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'})
   const {log}=mockDiscord({existing:true,intercept:(url,method)=>{
     if (url===target && method===verb) return Response.json({error:'secret',retry_after:0},{status,
       headers:{'Retry-After':'0'}})
@@ -328,15 +327,20 @@ test('verified user joins, receives only player and assigned team, nickname excl
   assert.deepEqual(log.find(c=>c.method==='PATCH').body,{nick:'Example'})
   assert.doesNotMatch(JSON.stringify(log),/Example A|test_a/)
 })
-test('display name cannot substitute for the registered username',async()=>{
-  const {log}=mockDiscord({user:{...player,username:'other',global_name:'test_a'}})
+for (const [kind,fields] of [
+  ['bot',{bot:true}],['system',{system:true}],['malformed ID',{id:'invalid'}],['missing ID',{id:undefined}]
+]) test('reject '+kind+' before binding or contacting the guild',async()=>{
+  const {log}=mockDiscord({user:{...player,...fields}})
   assert.equal(await result(await auth()),'/?join=mismatch')
-  assert.equal(log.some(c=>c.url.startsWith(guild)),false)
+  assert.equal(log.some(c=>c.url===store || c.url.startsWith(guild)),false)
+  assert.equal(log.at(-1).url,tokenURL+'/revoke')
 })
-test('ID authentication, existing roles preserved and no duplicate role PUT',async()=>{
-  const {log,member}=mockDiscord({user:{...player,id:fixtures[1].discordId,username:'changed'},
+test('different ID from the survey preserves existing roles with no duplicate role PUT',async()=>{
+  const {log,member}=mockDiscord({user:{...player,username:'changed'},
     existing:true,memberRoles:['unrelated',fakeRoles[0].id,fakeRoles[1].id]})
+  assert.notEqual(player.id,fixtures[1].discordId)
   assert.equal(await result(await auth({name:'Example B'})),'/?join=success')
+  assert.ok(log.some(c=>c.url===store))
   assert.equal(log.some(c=>c.url.includes('/roles/')),false)
   assert.equal(member.nick,'Demo')
   assert.ok(member.roles.includes('unrelated'))
@@ -363,21 +367,23 @@ test('new roles can inherit the public permission set without granting extra acc
   mockDiscord({roles:[everyone,...fakeRoles.map(r=>({...r,permissions:'1024'}))]})
   assert.equal(await result(await auth()),'/?join=success')
 })
-test('caster receives no team and no forced nickname',async()=>{
-  const {member}=mockDiscord({user:{...player,username:'test_d'}})
+test('caster with a different username receives no team and no forced nickname',async()=>{
+  const {member,log}=mockDiscord({user:{...player,username:'new_caster'}})
   assert.equal(await result(await auth({name:'Example D'})),'/?join=success')
+  assert.ok(log.some(c=>c.url===store))
   assert.deepEqual(member.roles,[fakeRoles[5].id])
   assert.equal(member.nick,null)
 })
-test('registration without a Discord identity requires persistent storage at start and callback',async()=>{
-  const body={name:'Example C'}
+test('every registration requires persistent storage at lookup, start and callback',async()=>{
   const {log}=mockDiscord()
-  assert.equal((await run(lookup,{body})).data.discordReady,false)
-  assert.equal((await run(start,{body})).status,503)
-  process.env.BLOB_READ_WRITE_TOKEN='test-private-only'
-  const req=await auth(body)
-  delete process.env.BLOB_READ_WRITE_TOKEN
-  assert.equal(await result(req),'/?join=unavailable')
+  const requests=await Promise.all(fixtures.map(({name})=>auth({name})))
+  delete process.env.UPSTASH_REDIS_REST_TOKEN
+  delete process.env.UPSTASH_REDIS_REST_URL
+  for (const {name} of fixtures) {
+    assert.equal((await run(lookup,{body:{name}})).data.discordReady,false)
+    assert.equal((await run(start,{body:{name}})).status,503)
+  }
+  for (const req of requests) assert.equal(await result(req),'/?join=unavailable')
   assert.equal(log.length,0)
 })
 test('legacy roster hashes are ignored and never required for Discord authorization',async()=>{
@@ -385,25 +391,24 @@ test('legacy roster hashes are ignored and never required for Discord authorizat
   rows[2].codeHash='a'.repeat(64)
   assert.ok(!('codeHash' in protect(rows,env.CBW_SESSION_SECRET)[2]))
   process.env.CBW_ROSTER_JSON=JSON.stringify(rows)
-  process.env.BLOB_READ_WRITE_TOKEN='test-private-only'
   const body={name:'Example C'}
   const {data}=await run(lookup,{body})
   assert.doesNotMatch(JSON.stringify(data),/needsCode|codeHash/)
   assert.equal(data.discordReady,true)
   await auth(body)
 })
-test('a Discord account registered for someone else cannot claim an unlinked entry',async()=>{
-  Object.assign(process.env,{UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'})
-  const user={...player}
+test('unbound survey names and IDs are ignored but a bound Discord ID cannot take another registration',async()=>{
+  const user={...player,id:fixtures[1].discordId}
   const {log}=mockDiscord({user})
-  const body={name:'Example C'}
-  assert.equal(await result(await auth(body)),'/?join=mismatch')
-  Object.assign(user,{id:fixtures[1].discordId,username:'changed'})
-  assert.equal(await result(await auth(body)),'/?join=mismatch')
-  assert.ok(!log.some(c=>c.url===store || c.url.startsWith(guild)))
+  assert.equal(await result(await auth({name:'Example C'})),'/?join=success')
+  log.length=0
+  for (const name of ['Example A','Example B']) {
+    assert.equal(await result(await auth({name})),'/?join=mismatch')
+  }
+  assert.equal(log.filter(c=>c.url===store).length,2)
+  assert.ok(!log.some(c=>c.url.startsWith(guild+'/members/')))
 })
 test('name-only start binds the first Discord account and rejects a second claimant',async()=>{
-  Object.assign(process.env,{UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'})
   const body={name:'Example C'}
   const user={...player,username:'unknown'}
   const {log,member}=mockDiscord({user})
@@ -438,11 +443,23 @@ test('protected registrations omit names and usernames and preserve OAuth and lo
   process.env.CBW_ROSTER_JSON=JSON.stringify(fixtures)
   assert.equal((await run(lookup)).data.nickname,'Example')
 })
-test('protected registrations still reject mismatched Discord identities',async()=>{
+test('protected player accepts a new username and then checks only the bound ID even after a rename',async()=>{
   process.env.CBW_ROSTER_JSON=JSON.stringify(protect(fixtures,env.CBW_SESSION_SECRET))
-  const {log}=mockDiscord({user:{...player,username:'not_registered'}})
+  const user={...player,username:'not_registered',global_name:'different'}
+  const {log,member}=mockDiscord({user})
+  assert.equal(await result(await auth()),'/?join=success')
+  assert.deepEqual(member.roles,[fakeRoles[0].id,fakeRoles[1].id])
+  user.username='renamed'
+  assert.equal(await result(await auth()),'/?join=success')
+  const claims=log.filter(c=>c.url===store)
+  assert.equal(claims.length,2)
+  assert.deepEqual(claims[0].body,claims[1].body)
+  assert.doesNotMatch(JSON.stringify(claims),/test_a|not_registered|renamed|different|12345678900000001/)
+  log.length=0
+  Object.assign(user,{id:'12345678900000003',username:fixtures[0].discordUsername})
   assert.equal(await result(await auth()),'/?join=mismatch')
-  assert.equal(log.some(c=>c.url.startsWith(guild)),false)
+  assert.ok(log.some(c=>c.url===store))
+  assert.ok(!log.some(c=>c.url.startsWith(guild+'/members/')))
 })
 test('explicit team lookup decrypts only the same team, coach last, no foreign metadata',async()=>{
   const plain=[...fixtures,{role:'선수',name:'Other Person',team:'DK',position:'탑',nickname:'Other',discordUsername:'foreign'}]
@@ -521,11 +538,12 @@ test('local plaintext preview still requires a lookup and hosted sites never use
     }
   }
 })
-test('named coach receives only the assigned nickname after rate limit retry',async()=>{
+test('named coach with a new username receives only the assigned nickname after rate limit retry',async()=>{
   const plain=fixtures.map(row=>row.role==='코치'?{...row,nickname:'CoachD',discordUsername:'coach'}:row)
   process.env.CBW_ROSTER_JSON=JSON.stringify(plain)
-  const {member,log}=mockDiscord({user:{...player,username:'coach'},throttle:true})
+  const {member,log}=mockDiscord({user:{...player,username:'coach_new'},throttle:true})
   assert.equal(await result(await auth({name:'Example C'})),'/?join=success')
+  assert.ok(log.some(c=>c.url===store))
   assert.equal(log.filter(item=>item.url===guild+'/roles').length,2)
   assert.equal(member.nick,'CoachD')
   assert.deepEqual(member.roles,[fakeRoles[4].id,fakeRoles[1].id])
