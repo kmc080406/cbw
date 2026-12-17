@@ -31,9 +31,10 @@ const types = {
   html: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
-  png: 'image/png'
+  png: 'image/png',
+  woff2: 'font/woff2'
 }
-const assets = /^\/(?:index\.html|app\.js|styles\.css|cbw\.png|teams\/(?:GEN|BLG|DK|IG|T1|HLE|LYON)\.png)$/
+const assets = /^\/(?:index\.html|app\.js|styles\.css|cbw\.png|stage-(?:600|800)\.woff2|teams\/(?:GEN|BLG|DK|IG|T1|HLE|LYON)\.png)$/
 const maxBody = 1024
 function fail(res, status, error) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })

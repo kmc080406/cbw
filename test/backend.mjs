@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import lookup from '../api/lookup.js'
 import start from '../api/discord/start.js'
 import callback from '../api/discord/callback.js'
 import { protect } from '../lib/roster.js'
 
 const site = 'https://test.invalid'
+const access = randomBytes(32).toString('base64url')
 const demoCode = 'a-random-test-value-1245'
 const digest = createHash('sha256').update(demoCode).digest('hex')
 const fixtures = [
@@ -24,6 +25,7 @@ const guild = api+'/guilds/1583101646051741768'
 const tokenURL = 'https://discord.com/api/oauth2/token'
 const store = 'https://test.upstash.io'
 const env = {
+  CBW_ROSTER_ACCESS:access,
   CBW_ORIGIN:site, CBW_SESSION_SECRET:'0'.repeat(32), CBW_ROSTER_JSON:JSON.stringify(fixtures),
   DISCORD_CLIENT_ID:'12345678900000009',DISCORD_CLIENT_SECRET:'test-client',
   DISCORD_BOT_TOKEN:'test-token', UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''
@@ -64,7 +66,7 @@ async function result(req) {
   assert.equal(status,303)
   return headers.Location
 }
-function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],pending=false,bind=1}={}) {
+function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],pending=false,bind=1,throttle=false}={}) {
   const log=[]
   const member={roles:[...memberRoles],nick:null,pending}
   const asJson=v=>Response.json(v)
@@ -74,6 +76,15 @@ function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],
     const method=opts.method||'GET'
     const body=typeof opts.body==='string'?JSON.parse(opts.body):null
     log.push({url,method,body})
+    if (url!==store) {
+      assert.match(opts.headers['User-Agent'],/^DiscordBot /)
+      assert.equal(opts.headers['Content-Type'],url.startsWith(tokenURL)?'application/x-www-form-urlencoded':'application/json')
+    }
+    if (url===tokenURL+'/revoke') assert.match(opts.headers.Authorization,/^Basic /)
+    if (throttle && url===guild+'/roles') {
+      throttle=false
+      return new Response(null,{status:429,headers:{'Retry-After':'0'}})
+    }
     if(url===tokenURL)return asJson({access_token:'fake-token',scope:'guilds.join identify'})
     if(url===tokenURL+'/revoke')return empty()
     if(url===api+'/users/@me')return asJson(user)
@@ -95,7 +106,9 @@ function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],
 test('lookup exposes only display data in position order, normalizes spaces',async()=>{
   const res=await run(lookup,{body:{name:'  EXAMPLE  A '}})
   assert.deepEqual(res.data,{role:'선수',team:'GEN',nickname:'Example',position:'미드',
-    members:[{position:'탑',nickname:'Demo'},{position:'미드',nickname:'Example'}],
+    members:[{role:'선수',name:null,position:'탑',nickname:'Demo'},
+      {role:'선수',name:null,position:'미드',nickname:'Example'},
+      {role:'코치',name:null,position:'코치',nickname:null}],
     needsCode:false,discordReady:true})
   assert.equal((await run(lookup,{body:{name:'other'}})).status,404)
   assert.equal((await run(lookup,{method:'GET'})).status,405)
@@ -214,4 +227,89 @@ test('protected registrations still reject mismatched Discord identities',async(
   const {log}=mockDiscord({user:{...player,username:'not_registered'}})
   assert.equal(await result(await auth()),'/?join=mismatch')
   assert.equal(log.some(c=>c.url.startsWith(guild)),false)
+})
+test('explicit team lookup decrypts only the same team, coach last, no foreign metadata',async()=>{
+  const plain=[...fixtures,{role:'선수',name:'Other Person',team:'DK',position:'탑',nickname:'Other',discordUsername:'foreign'}]
+  const rows=protect(plain,env.CBW_SESSION_SECRET)
+  const fresh=protect(plain,env.CBW_SESSION_SECRET)
+  assert.notEqual(rows[0].nameEnc,fresh[0].nameEnc)
+  assert.equal(rows[0].nameHash,fresh[0].nameHash)
+  rows.at(-1).nameEnc='broken'
+  process.env.CBW_ROSTER_JSON=JSON.stringify(rows)
+  const show=(includeTeam,name='Example C')=>run(lookup,{body:{name,includeTeam,access}})
+  const hidden=await show('true')
+  assert.ok(hidden.data.members.every(m=>m.name===null))
+  const {data}=await show(true)
+  assert.deepEqual(data.members.map(m=>m.name),['Example B','Example A','Example C'])
+  assert.equal(data.members.at(-1).position,'코치')
+  assert.doesNotMatch(JSON.stringify(data),/Other|foreign|Hash|Enc|discordUsername|discordId|test_a/)
+  assert.deepEqual((await show(true,'Example D')).data.members,[])
+  assert.equal((await show(true,'Other Person')).status,503)
+  rows[0].nameEnc=rows[1].nameEnc
+  process.env.CBW_ROSTER_JSON=JSON.stringify(rows)
+  assert.equal((await show(true)).status,503)
+  process.env.CBW_ROSTER_JSON=JSON.stringify(rows.map(({nameEnc,...rest})=>rest))
+  const previous=await show(true)
+  assert.ok(previous.data.members.every(m=>m.name===null))
+  assert.equal(previous.data.members[0].nickname,'Demo')
+  delete process.env.CBW_SESSION_SECRET
+  process.env.CBW_ROSTER_JSON=JSON.stringify(plain)
+  assert.equal((await show(true)).data.members[0].name,'Example B')
+})
+test('team names require explicit access on hosted sites and fail closed on misconfiguration',async()=>{
+  const request = async (key,includeTeam=true) => {
+    const {status,data}=await run(lookup,{body:{name:'Example A',includeTeam,access:key}})
+    assert.equal(status,200)
+    assert.equal(data.members[0].nickname,'Demo')
+    assert.ok(data.discordReady)
+    return data.members.map(m=>m.name)
+  }
+  const hidden=[null,null,null]
+  assert.deepEqual(await request(access),['Example B','Example A','Example C'])
+  const wrong=(access[0]==='x'?'y':'x')+access.slice(1)
+  for (const bad of [undefined,null,[],access.slice(1),wrong])
+    assert.deepEqual(await request(bad),hidden)
+  assert.deepEqual(await request(access,false),hidden)
+  process.env.CBW_ROSTER_ACCESS='short'
+  assert.deepEqual(await request('short'),hidden)
+  delete process.env.CBW_ROSTER_ACCESS
+  assert.deepEqual(await request(access),hidden)
+  assert.equal((await run(start)).status,200)
+})
+test('absent access secret only allows local previews outside production',async()=>{
+  delete process.env.CBW_ROSTER_ACCESS
+  const previous = ['NODE_ENV','VERCEL','VERCEL_ENV'].map(key=>[key,process.env[key]])
+  try {
+    for (const [key] of previous) delete process.env[key]
+    const origin = process.env.CBW_ORIGIN='http://127.0.0.1:4376'
+    const request=async()=>run(lookup,{headers:{origin,'content-type':'application/json'},body:{name:'Example A',includeTeam:true}})
+    assert.equal((await request()).data.members[0].name,'Example B')
+    process.env.NODE_ENV='production'
+    assert.equal((await request()).data.members[0].name,null)
+    process.env.NODE_ENV='development'
+    process.env.VERCEL='1'
+    assert.equal((await request()).data.members[0].name,null)
+  } finally {
+    for (const [key,value] of previous) {
+      if (value===undefined) delete process.env[key]
+      else process.env[key]=value
+    }
+  }
+})
+test('named coach receives only the assigned nickname after rate limit retry',async()=>{
+  const plain=fixtures.map(row=>row.role==='코치'?{...row,nickname:'CoachD',discordUsername:'coach'}:row)
+  process.env.CBW_ROSTER_JSON=JSON.stringify(plain)
+  const {member,log}=mockDiscord({user:{...player,username:'coach'},throttle:true})
+  assert.equal(await result(await auth({name:'Example C'})),'/?join=success')
+  assert.equal(log.filter(item=>item.url===guild+'/roles').length,2)
+  assert.equal(member.nick,'CoachD')
+  assert.deepEqual(member.roles,[fakeRoles[4].id,fakeRoles[1].id])
+})
+test('failed guesses are capped independently from normal shared-school traffic',async()=>{
+  const headers={origin:site,'content-type':'application/json','x-real-ip':'192.0.2.2'}
+  for (let i=0;i<37;i++) assert.equal((await run(lookup,{headers})).status,200)
+  for (let i=0;i<12;i++) assert.equal((await run(lookup,{headers,body:{name:'No '+i}})).status,404)
+  assert.equal((await run(lookup,{headers})).status,429)
+  assert.equal((await run(start,{headers})).status,429)
+  assert.equal((await run(lookup)).status,200)
 })

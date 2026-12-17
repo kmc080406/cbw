@@ -3,29 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#000000">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow">
-  <title>내 팀 찾기 · 청북고 e스포츠 대회</title>
+  <title>청북고 e스포츠 대회 2026 · League of Legends</title>
   <link rel="icon" href="/cbw.png">
+  <link rel="preload" href="/stage-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <script defer src="/app.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <a href="/" aria-label="CBW 처음으로"><img src="/cbw.png" alt="CBW" width="62" height="31"></a>
-      <span>2026 청북고 e스포츠 대회</span>
+      <a id="home" href="/" aria-label="CBW 처음으로"><img src="/cbw.png" alt="CBW" width="72" height="32"></a>
+      <span class="year">2026</span>
+      <span class="game" lang="en">League of Legends</span>
     </header>
     <section id="lookup" aria-labelledby="intro-title">
-      <h1 id="intro-title" tabindex="-1">내 팀 찾기</h1>
-      <p id="instructions">신청서에 적은 이름을 입력해 주세요.</p>
+      <h1 id="intro-title" tabindex="-1">청북고 e스포츠 대회</h1>
+      <p id="instructions">참가 신청 설문에 적은 이름을 그대로 입력해 주세요.</p>
       <form id="lookup-form" autocomplete="off">
         <input id="name" type="text" required maxlength="64" placeholder="이름" aria-label="참가자 이름"
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
           aria-describedby="instructions lookup-error">
         <p class="error" id="lookup-error" role="alert"></p>
-        <button class="primary" type="submit"><span>조회하기</span></button>
+        <button class="primary" type="submit"><span>조회하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       </form>
     </section>
 
@@ -34,8 +36,12 @@
         <img id="crest" alt="">
         <div>
           <h1 id="assignment-title" tabindex="-1"></h1>
-          <p id="nickname"></p>
+          <p id="team-full"></p>
         </div>
+      </div>
+      <div id="profile">
+        <div><span id="role-label">포지션</span><strong id="position"></strong></div>
+        <div><span>닉네임</span><strong id="nickname"></strong></div>
       </div>
       <button type="button" id="open-squad" class="line">팀원 보기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
       <button type="button" id="open-join" class="primary">디스코드 참여</button>
@@ -43,8 +49,14 @@
     </section>
 
     <section id="squad" hidden aria-labelledby="squad-title">
-      <h1 id="squad-title" tabindex="-1">팀원</h1>
+      <div class="squad-head">
+        <img id="squad-crest" alt="" width="44" height="44">
+        <h1 id="squad-title" tabindex="-1">팀원</h1>
+      </div>
+      <p id="loading" role="status" hidden>명단을 불러오고 있어요.</p>
+      <p id="squad-error" class="error" role="alert"></p>
       <ul id="members"></ul>
+      <p id="names-help" hidden>실명은 참가자용 링크에서 확인할 수 있어요.</p>
       <button type="button" id="squad-back" class="back">돌아가기</button>
     </section>
 

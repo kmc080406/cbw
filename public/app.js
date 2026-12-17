@@ -1,7 +1,13 @@
 'use strict'
 
 const $ = id => document.getElementById(id)
-const teams = new Set(['GEN', 'BLG', 'DK', 'IG', 'T1', 'HLE', 'LYON'])
+const teams = new Map([
+  ['GEN','Gen.G'], ['BLG','Bilibili Gaming'], ['DK','Dplus KIA'], ['IG','Invictus Gaming'],
+  ['T1','T1'], ['HLE','Hanwha Life Esports'], ['LYON','LYON']
+])
+// Fragments stay out of server access logs and referrers. Never persist the
+// invitation, the participant name or any returned names in browser storage.
+const access = /^#[a-f0-9]{48}$/.test(location.hash) ? location.hash.slice(1) : ''
 const announcement = 'https://discord.com/channels/1583101646051741768/1583103604166758610'
 const statusText = new Map([
   ['success', ['디스코드 참여 완료', '대회 서버에서 공지사항과 경기 일정을 확인해 주세요.']],
@@ -16,6 +22,11 @@ let lookupToken = 0
 
 function show(view) {
   for (const id of ['lookup', 'assignment', 'squad', 'join', 'outcome']) $(id).hidden = id !== view
+  if (view !== 'squad') {
+    $('members').replaceChildren()
+    $('squad-error').textContent = ''
+    $('names-help').hidden = true
+  }
   $(view).querySelector('h1').focus({preventScroll: true})
   window.scrollTo(0, 0)
 }
@@ -61,29 +72,17 @@ async function post(url, body) {
 
 function render(data) {
   const hasTeam = teams.has(data.team)
-  const roster = hasTeam && Array.isArray(data.members) ? data.members : []
   $('crest').src = hasTeam ? '/teams/' + data.team + '.png' : '/cbw.png'
   $('assignment-title').textContent = hasTeam ? data.team : data.role
-  $('nickname').textContent = hasTeam ? [data.position || data.role, data.nickname].filter(Boolean).join(' · ') : 'CBW 2026'
-  $('open-squad').hidden = !roster.length
+  $('team-full').textContent = hasTeam ? teams.get(data.team) : '청북고 e스포츠 대회'
+  $('team-full').hidden = hasTeam && data.team === teams.get(data.team)
+  $('profile').hidden = !hasTeam
+  $('role-label').textContent = data.role === '선수' ? '포지션' : '역할'
+  $('position').textContent = data.position || data.role
+  $('nickname').textContent = data.nickname || '—'
+  $('open-squad').hidden = !hasTeam
   $('squad-title').textContent = hasTeam ? data.team + ' 팀원' : '팀원'
-  $('members').replaceChildren()
-  for (const member of roster) {
-    const li = document.createElement('li')
-    const lane = document.createElement('span')
-    const nickname = document.createElement('strong')
-    lane.textContent = member.position
-    nickname.textContent = member.nickname
-    li.append(lane)
-    if (data.role === '선수' && member.nickname === data.nickname) {
-      li.className = 'current'
-      const mark = document.createElement('small')
-      mark.textContent = '나'
-      li.append(mark)
-    }
-    li.append(nickname)
-    $('members').append(li)
-  }
+  $('squad-crest').src = $('crest').src
   const needsCode = data.discordReady && data.needsCode
   $('code-wrap').hidden = !needsCode
   $('code').required = !!needsCode
@@ -93,6 +92,7 @@ function render(data) {
   const auth = needsCode ? '개인 참가 코드를 입력하고 디스코드 계정을 연결해 주세요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
   $('join-help').textContent = data.discordReady
     ? auth + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
+    : data.needsCode ? '신청서의 디스코드 사용자명을 확인해야 해요. 운영진에게 현재 사용자명을 알려 주세요.'
     : '운영진이 디스코드 연결을 준비하고 있어요.'
   show('assignment')
 }
@@ -105,7 +105,9 @@ function reset() {
   $('members').replaceChildren()
   $('squad-title').textContent = '팀원'
   $('assignment-title').textContent = $('nickname').textContent = $('join-help').textContent = ''
+  $('team-full').textContent = $('position').textContent = $('squad-error').textContent = ''
   $('crest').removeAttribute('src')
+  $('squad-crest').removeAttribute('src')
   for (const form of document.forms) {
     if (form.querySelector('[aria-busy=true]')) busy(form, false)
     form.querySelector('input').removeAttribute('aria-invalid')
@@ -113,9 +115,48 @@ function reset() {
   $('join-form').querySelector('button').disabled = true
 }
 
-$('open-squad').addEventListener('click', () => show('squad'))
+$('open-squad').addEventListener('click', async () => {
+  if (!participant) return
+  const token = ++lookupToken
+  $('loading').hidden = false
+  $('members').replaceChildren()
+  show('squad')
+  const data = await post('/api/lookup', {name: participant, includeTeam: true, access})
+  if (token !== lookupToken) return
+  $('loading').hidden = true
+  if (data.error || !data.members?.length || data.team !== $('assignment-title').textContent) {
+    $('squad-error').textContent = data.error || '명단을 다시 조회해 주세요.'
+    return
+  }
+  const withNames = data.members.every(member => !!member.name)
+  $('names-help').hidden = withNames
+  for (const member of data.members) {
+    const li = document.createElement('li')
+    const lane = document.createElement('span')
+    const nickname = document.createElement('strong')
+    lane.textContent = member.position
+    nickname.textContent = member.nickname || '—'
+    li.append(lane, nickname)
+    if (member.role === data.role && member.nickname === data.nickname) {
+      li.className = 'current'
+      li.setAttribute('aria-current','true')
+      const mark = document.createElement('small')
+      mark.textContent = '나'
+      nickname.append(mark)
+    }
+    if (withNames) {
+      const name = document.createElement('b')
+      name.textContent = member.name
+      li.append(name)
+    }
+    $('members').append(li)
+  }
+})
 $('open-join').addEventListener('click', () => show('join'))
-$('squad-back').addEventListener('click', () => show('assignment'))
+$('squad-back').addEventListener('click', () => {
+  lookupToken++
+  show('assignment')
+})
 $('join-back').addEventListener('click', () => {
   if ($('join-form').querySelector('[aria-busy=true]')) return
   $('code').value = ''
@@ -123,6 +164,11 @@ $('join-back').addEventListener('click', () => {
   show('assignment')
 })
 
+$('home').addEventListener('click', event => {
+  event.preventDefault()
+  reset()
+  show('lookup')
+})
 $('reset').addEventListener('click', () => {
   reset()
   show('lookup')
