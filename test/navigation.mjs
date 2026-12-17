@@ -46,7 +46,7 @@ test('only view names and independent visit IDs are recorded, no legacy link or 
   assert.equal(location.href, 'https://example.test/')
   assert.deepEqual(changes, [])
   assert.equal(nav.view, 'lookup')
-  const participant = { name: '가상참가자', code: 'TEST-CODE', members: [] }
+  const participant = { name: '가상참가자', nickname: 'Example', members: [] }
   assert.equal(nav.open(participant), false)
   assert.equal(nav.open('join'), false)
   assert.equal(nav.open('assignment', participant), true)

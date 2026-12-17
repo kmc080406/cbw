@@ -1,6 +1,6 @@
 // Optional preflight. No participant credentials, memberships or roles are modified.
 import { assignment } from './lib/discord.js'
-import { roster, ready, needsCode, roles, teams } from './lib/roster.js'
+import { roster, ready, roles, teams } from './lib/roster.js'
 import { put, get, del } from '@vercel/blob'
 import { randomUUID } from 'node:crypto'
 
@@ -24,7 +24,7 @@ async function discord(path, form, label) {
 }
 
 const all = roster()
-check(all.filter(r=>!needsCode(r)).every(ready), 'missing configuration')
+check(all.every(ready), 'missing configuration')
 const bot = await discord('/v10/users/@me', null, 'bot')
 check(bot.id === app && bot.bot, 'app identity')
 const available = await discord('/v10/guilds/'+guild+'/roles', null, 'server roles')
@@ -47,7 +47,6 @@ const token = await discord('/oauth2/token',{grant_type:'client_credentials',sco
 check(token.access_token, 'app token')
 await discord('/oauth2/token/revoke',{token:token.access_token, token_type_hint:'access_token'},'revocation')
 console.log('CBW: OAuth client verified and test grant revoked')
-check(all.every(ready),'incomplete account verification settings')
 if (env.BLOB_READ_WRITE_TOKEN) {
   const path = 'cbw/preflight/' + randomUUID() + '.txt'
   const write = data => put(path, 'test', {access:'private',addRandomSuffix:false,...data})

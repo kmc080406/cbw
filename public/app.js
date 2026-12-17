@@ -15,7 +15,7 @@ const statusText = new Map([
   ['success', ['디스코드 참여 완료', '대회 서버에서 공지사항과 경기 일정을 확인해 주세요.']],
   ['error', ['연결하지 못했어요', '잠시 후 다시 시도해 주세요. 문제가 계속되면 대회 운영진에게 문의해 주세요.']],
   ['expired', ['인증 시간이 지났어요', '이름을 다시 조회한 뒤 디스코드에 참여해 주세요.']],
-  ['mismatch', ['계정을 확인해 주세요', '신청할 때 등록한 디스코드 계정으로 로그인해 주세요. 계정이 바뀌었다면 운영진에게 문의해 주세요.']],
+  ['mismatch', ['계정을 확인해 주세요', '신청서에 등록했거나 처음 연결한 디스코드 계정으로 로그인해 주세요. 문제가 계속되면 운영진에게 문의해 주세요.']],
   ['pending', ['참여 확인이 필요해요', '디스코드에서 서버 가입 절차를 마친 뒤 다시 시도해 주세요. 역할이 보이지 않으면 운영진에게 문의해 주세요.']],
   ['unavailable', ['디스코드 연결 준비 중', '운영진이 연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.']]
 ])
@@ -105,7 +105,6 @@ function show(view) {
     $('member-labels').hidden = true
   }
   document.body.dataset.view = view
-  if (view === 'join') $('code').removeAttribute('aria-invalid')
   $(view).querySelector('h1').focus({preventScroll: true})
   window.scrollTo(0, 0)
 }
@@ -126,7 +125,8 @@ function busy(form, value) {
   button.querySelector('span').textContent = value ? '확인 중…' : button.dataset.label
   button.disabled = value
   button.setAttribute('aria-busy', String(value))
-  form.querySelector('input').readOnly = value
+  const input = form.querySelector('input')
+  if (input) input.readOnly = value
 }
 
 async function post(url, body) {
@@ -188,16 +188,10 @@ function render(data) {
   for (const logo of document.querySelectorAll('footer img')) {
     logo.classList.toggle('chosen', logo.alt === data.team)
   }
-  const needsCode = data.discordReady && data.needsCode
-  $('code-wrap').hidden = !needsCode
-  $('code').required = !!needsCode
-  $('code').disabled = !needsCode
   $('join-form').querySelector('button').disabled = !data.discordReady
   $('join-form').hidden = !data.discordReady
-  const auth = needsCode ? '운영진에게 받은 개인 참가 코드를 입력해 주세요. 처음 연결한 디스코드 계정에만 사용할 수 있어요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
   $('join-help').textContent = data.discordReady
-    ? auth + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
-    : data.needsCode ? '신청서의 디스코드 사용자명을 확인해야 해요. 운영진에게 현재 사용자명을 알려 주세요.'
+    ? '본인의 디스코드 계정으로 승인해 주세요.' + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
     : '운영진이 디스코드 연결을 준비하고 있어요.'
   nav.open('assignment')
 }
@@ -205,7 +199,8 @@ function render(data) {
 function reset() {
   lookupToken++
   participant = ''
-  $('name').value = $('code').value = ''
+  $('name').value = ''
+  $('name').removeAttribute('aria-invalid')
   $('lookup-error').textContent = $('join-error').textContent = ''
   $('members').replaceChildren()
   $('squad-title').textContent = '팀원'
@@ -227,7 +222,6 @@ function reset() {
   $('squad-crest').removeAttribute('src')
   for (const form of document.forms) {
     if (form.querySelector('[aria-busy=true]')) busy(form, false)
-    form.querySelector('input').removeAttribute('aria-invalid')
   }
   $('join-form').querySelector('button').disabled = true
 }
@@ -275,7 +269,6 @@ const nav = createNavigation(view => {
   lookupToken++
   const form = $('join-form')
   if (form.querySelector('[aria-busy=true]')) busy(form, false)
-  $('code').value = ''
   $('join-error').textContent = ''
   if (view === 'lookup') reset()
   if (view === 'squad') return void openSquad()
@@ -283,10 +276,6 @@ const nav = createNavigation(view => {
 })
 
 $('open-squad').addEventListener('click', () => nav.open('squad'))
-$('code').addEventListener('input', () => {
-  $('code').removeAttribute('aria-invalid')
-  $('join-error').textContent = ''
-})
 $('open-join').addEventListener('click', () => nav.open('join'))
 $('squad-back').addEventListener('click', () => nav.back())
 $('join-back').addEventListener('click', () => nav.back())
@@ -349,9 +338,8 @@ $('join-form').addEventListener('submit', async event => {
   const token = lookupToken
   $('join-error').textContent = ''
   busy(form, true)
-  const data = await post('/api/discord/start', {name: participant, code: $('code').value.trim()})
+  const data = await post('/api/discord/start', {name: participant})
   if (token !== lookupToken) return
-  $('code').value = ''
   try {
     const url = new URL(data.url)
     if (url.origin === 'https://discord.com' && !url.username && !url.password &&
@@ -363,10 +351,6 @@ $('join-form').addEventListener('submit', async event => {
     // A failed start returns an error message without an authorization URL.
   }
   busy(form, false)
-  if (!$('code').disabled) {
-    $('code').setAttribute('aria-invalid','true')
-    $('code').focus({preventScroll:true})
-  }
   $('join-error').textContent = data.error || '디스코드 연결 주소를 확인할 수 없어요. 다시 시도해 주세요.'
 })
 
