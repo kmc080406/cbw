@@ -151,7 +151,8 @@ function render(data) {
     nickname: data.nickname, role: data.role, position: data.position, color }
   document.body.dataset.club = hasTeam ? data.team : 'CAST'
   document.body.style.setProperty('--club', color)
-  $('join-profile').textContent = [data.team, data.position || data.role, data.nickname].filter(Boolean).join('  ·  ')
+  $('lineup-title').textContent = hasTeam ? 'Team assignment' : 'Broadcast team'
+  $('join-profile').textContent = [data.team, data.position || data.role, data.nickname].filter(Boolean).join('   /   ')
   $('crest').src = hasTeam ? '/teams/' + data.team + '.png' : '/cbw.png'
   $('assignment-title').textContent = hasTeam ? data.team : data.role
   $('team-full').textContent = hasTeam ? teams.get(data.team) : '청북고 e스포츠 대회'
@@ -167,12 +168,19 @@ function render(data) {
   $('open-squad').hidden = !hasTeam
   $('squad-title').textContent = hasTeam ? data.team + ' 팀원' : '팀원'
   $('squad-crest').src = $('crest').src
+  $('emblem').src = $('crest').src
+  $('watermark').textContent = hasTeam ? data.team : ''
+  $('trophy').hidden = hasTeam
+  $('emblem').parentElement.hidden = !hasTeam
   const channel = channelByRole.get(data.team || data.role)
   const jump = $('team-link')
   jump.hidden = !channel
   if (channel) {
     jump.href = 'https://discord.com/channels/1583101646051741768/' + channel
-    jump.textContent = hasTeam ? data.team + ' 팀 채팅 ↗' : '해설실 ↗'
+    jump.textContent = hasTeam ? '이미 참여했다면 ' + data.team + ' 팀 채팅 열기 ↗' : '이미 참여했다면 해설실 열기 ↗'
+  }
+  for (const logo of document.querySelectorAll('footer img')) {
+    logo.classList.toggle('chosen', logo.alt === data.team)
   }
   const needsCode = data.discordReady && data.needsCode
   $('code-wrap').hidden = !needsCode
@@ -180,9 +188,9 @@ function render(data) {
   $('code').disabled = !needsCode
   $('join-form').querySelector('button').disabled = !data.discordReady
   $('join-form').hidden = !data.discordReady
-  const auth = needsCode ? '개인 참가 코드를 입력하세요. 처음 연결한 계정에만 사용할 수 있어요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
+  const auth = needsCode ? '운영진에게 받은 개인 참가 코드를 입력해 주세요. 처음 연결한 디스코드 계정에만 사용할 수 있어요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
   $('join-help').textContent = data.discordReady
-    ? auth
+    ? auth + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
     : data.needsCode ? '신청서의 디스코드 사용자명을 확인해야 해요. 운영진에게 현재 사용자명을 알려 주세요.'
     : '운영진이 디스코드 연결을 준비하고 있어요.'
   nav.open('assignment')
@@ -201,7 +209,11 @@ function reset() {
   clearPass()
   delete document.body.dataset.club
   document.body.style.removeProperty('--club')
-  $('join-profile').textContent = ''
+  $('emblem').removeAttribute('src')
+  $('emblem').parentElement.hidden = true
+  $('trophy').hidden = false
+  $('watermark').textContent = $('join-profile').textContent = ''
+  document.querySelectorAll('footer .chosen').forEach(el=>el.classList.remove('chosen'))
   $('team-link').hidden = true
   $('team-link').removeAttribute('href')
   $('team-link').textContent = ''
