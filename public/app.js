@@ -4,7 +4,7 @@ import { clubs, positions, makePass } from './pass.js?v=names1'
 
 const $ = id => document.getElementById(id)
 const teams = new Map([...clubs].map(([code, [name]]) => [code,name]))
-const announcement = $('notice').href
+const arrivalGuide = 'https://discord.com/channels/1583101646051741768/1583149923036172479'
 const channelByRole = new Map([
   ['GEN','1583102670095388813'], ['BLG','1583102893358055616'],
   ['DK','1583102974060666951'], ['IG','1583103001252597911'],
@@ -12,7 +12,7 @@ const channelByRole = new Map([
   ['LYON','1583103116922978407'], ['해설','1583103194014285855']
 ])
 const statusText = new Map([
-  ['success', ['디스코드 참여 완료', '대회 서버에서 공지사항과 경기 일정을 확인해 주세요.']],
+  ['success', ['CBW에 오신 걸 환영합니다', '디스코드 연결이 완료됐어요. 입장 안내에서 대회 규정과 경기 일정을 확인하세요.']],
   ['error', ['연결하지 못했어요', '잠시 후 다시 시도해 주세요. 문제가 계속되면 대회 운영진에게 문의해 주세요.']],
   ['expired', ['인증 시간이 지났어요', '이름을 다시 조회한 뒤 디스코드에 참여해 주세요.']],
   ['mismatch', ['계정을 확인해 주세요', '신청서에 등록했거나 처음 연결한 디스코드 계정으로 로그인해 주세요. 문제가 계속되면 운영진에게 문의해 주세요.']],
@@ -114,8 +114,8 @@ function showStatus(key) {
   $('outcome-icon').hidden = key !== 'success'
   $('outcome-title').textContent = title
   $('outcome-detail').textContent = detail
-  $('next').querySelector('span').textContent = key === 'success' ? '공지사항 열기' : '다시 조회하기'
-  $('next').href = key === 'success' ? announcement : '/'
+  $('next').querySelector('span').textContent = key === 'success' ? '입장 안내 열기' : '다시 조회하기'
+  $('next').href = key === 'success' ? arrivalGuide : '/'
   show('outcome')
 }
 
@@ -183,7 +183,7 @@ function render(data) {
   jump.hidden = !channel
   if (channel) {
     jump.href = 'https://discord.com/channels/1583101646051741768/' + channel
-    jump.textContent = hasTeam ? '이미 참여했다면 ' + data.team + ' 팀 채팅 열기 ↗' : '이미 참여했다면 해설실 열기 ↗'
+    jump.textContent = hasTeam ? '이미 참여했다면 ' + data.team + ' 팀 채팅 열기 ↗' : '이미 참여했다면 해설준비 채널 열기 ↗'
   }
   for (const logo of document.querySelectorAll('footer img')) {
     logo.classList.toggle('chosen', logo.alt === data.team)

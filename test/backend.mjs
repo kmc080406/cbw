@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import lookup from '../api/lookup.js'
 import start from '../api/discord/start.js'
 import callback from '../api/discord/callback.js'
-import { protect } from '../lib/roster.js'
+import { protect, roster } from '../lib/roster.js'
+import { authorize } from '../lib/discord.js'
+import { arrivalChannel, tournamentSite, welcomeMessage } from '../lib/welcome.js'
 
 const site = 'https://test.invalid'
 const fixtures = [
@@ -98,7 +100,8 @@ async function result(req) {
   assert.equal(status,303)
   return headers.Location
 }
-function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],pending=false,throttle=false}={}) {
+function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],pending=false,throttle=false,
+  skipRole=false,welcomeStatus=200}={}) {
   const log=[]
   const bindings=new Map()
   const member={roles:[...memberRoles],nick:null,pending}
@@ -132,18 +135,120 @@ function mockDiscord({user=player,roles=fakeRoles,existing=false,memberRoles=[],
       return asJson({result:1})
     }
     if(opts.headers.Authorization!=='Bot test-token')throw new Error()
+    if(url===api+'/channels/'+arrivalChannel+'/messages' && method==='POST')
+      return Response.json({},{status:welcomeStatus,headers:{'Retry-After':'0'}})
     if(url===guild+'/roles')return asJson(roles)
     if(url===memberURL && method==='PUT')return existing?empty():asJson(member)
     if(url===memberURL && method==='GET')return asJson(member)
     if(url===memberURL && method==='PATCH'){member.nick=body.nick;return asJson(member)}
     if(url.startsWith(memberURL+'/roles/') && method==='PUT'){
-      member.roles.push(url.split('/').at(-1))
+      if (!skipRole) member.roles.push(url.split('/').at(-1))
       return empty()
     }
     throw new Error('Unexpected request')
   })
   return {log,member}
 }
+
+// Exercise the live-site gate only after fetch has been replaced by the mock.
+function mockWelcome(t,options) {
+  const {member,log}=mockDiscord(options)
+  const previous=process.env.VERCEL_ENV
+  t.after(()=>{
+    if (previous==null) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV=previous
+    process.env.CBW_ORIGIN=site
+  })
+  process.env.CBW_ORIGIN=tournamentSite
+  process.env.VERCEL_ENV='production'
+  const arrivals=()=>log.filter(item=>item.url.startsWith(api+'/channels/'))
+  const join=()=>authorize(roster()[0],'demo')
+  return {member,log,arrivals,join}
+}
+
+test('post a silent welcome only after verifying newly assigned roles',async t=>{
+  const {join,log,arrivals}=mockWelcome(t,{existing:true,memberRoles:[fakeRoles[0].id]})
+  assert.equal(await join(),'success')
+  const [sent]=arrivals()
+  assert.equal(sent.url,api+'/channels/'+arrivalChannel+'/messages')
+  assert.equal(sent.method,'POST')
+  const verified=log[log.indexOf(sent)-1]
+  assert.equal(verified.method,'GET')
+  assert.equal(verified.url,guild+'/members/'+player.id)
+  const {body}=sent
+  assert.equal(body.flags,4096)
+  assert.deepEqual(body.allowed_mentions,{parse:[]})
+  assert.equal(body.enforce_nonce,true)
+  assert.match(body.nonce,/^[\w-]{24}$/)
+  assert.doesNotMatch(JSON.stringify(body),/Example A|test_a|12345678900000001|fake-token|nameHash|nameEnc|<@/)
+  assert.equal(body.embeds.length,1)
+  const [card]=body.embeds
+  assert.match(card.author.name,/GEN.*MID/)
+  assert.match(card.title,/Example/)
+  assert.equal(card.color,0xe5bd72)
+  assert.equal(card.thumbnail.url,tournamentSite+'/teams/GEN.png')
+  assert.match(card.description,/경기 일정 보기/)
+  assert.equal(await join(),'success')
+  assert.equal(arrivals().length,1)
+})
+test('concurrent confirmations use the same Discord deduplication nonce',async t=>{
+  const {join,arrivals}=mockWelcome(t)
+  assert.deepEqual(await Promise.all([join(),join()]),['success','success'])
+  assert.equal(new Set(arrivals().map(m=>m.body.nonce)).size,1)
+  assert.ok(arrivals().every(m=>m.body.enforce_nonce))
+})
+test('welcome is suppressed on previews and non-tournament origins',async t=>{
+  const {join,arrivals,member}=mockWelcome(t)
+  process.env.VERCEL_ENV='preview'
+  assert.equal(await join(),'success')
+  member.roles=[]
+  process.env.VERCEL_ENV='production'
+  process.env.CBW_ORIGIN=site
+  assert.equal(await join(),'success')
+  assert.equal(arrivals().length,0)
+})
+for (const [condition,options,status] of [
+  ['account mismatch',{user:{...player,username:'other'}},'mismatch'],
+  ['role conflict',{memberRoles:[fakeRoles[2].id]},'mismatch'],
+  ['pending membership',{pending:true},'pending'],
+  ['missing role on readback',{skipRole:true},'error']
+]) test('no welcome on '+condition,async t=>{
+  const {join,arrivals}=mockWelcome(t,options)
+  assert.equal(await join(),status)
+  assert.equal(arrivals().length,0)
+})
+test('welcome failure does not retry, interrupt admission or skip token revocation',async t=>{
+  const {join,log,arrivals}=mockWelcome(t,{welcomeStatus:429})
+  const warn=test.mock.method(console,'warn',()=>{})
+  assert.equal(await join(),'success')
+  assert.equal(arrivals().length,1)
+  assert.equal(warn.mock.callCount(),1)
+  assert.equal(log.at(-1).url,tokenURL+'/revoke')
+})
+test('a caster joins the broadcast role, gets a single guide to the booth and keeps their own nickname',async t=>{
+  const {member,arrivals}=mockWelcome(t,{user:{...player,username:'test_d'}})
+  const caster=roster().find(r=>r.role==='해설')
+  assert.equal(await authorize(caster,'demo'),'success')
+  assert.deepEqual(member.roles,[fakeRoles[5].id])
+  assert.equal(member.nick,null)
+  assert.equal(await authorize(caster,'demo'),'success')
+  assert.equal(arrivals().length,1)
+  const card=arrivals()[0].body.embeds[0]
+  assert.match(card.description,/해설준비.*해설 부스/)
+  assert.doesNotMatch(JSON.stringify(card),/Example D|test_d|팀 채팅/)
+})
+
+test('casters and coaches get role-specific instructions without personal details',()=>{
+  const embed=row=>welcomeMessage(row,'test-guild','test-nonce').embeds[0]
+  const caster=embed({...fixtures[3],nickname:'not-a-tournament-alias'})
+  assert.match(caster.author.name,/CASTER/)
+  assert.match(caster.description,/해설준비/)
+  const coach=embed({...fixtures[2],nickname:'CoachD'})
+  assert.match(coach.author.name,/GEN.*COACH/)
+  assert.match(coach.title,/CoachD/)
+  assert.match(coach.description,/선수/)
+  assert.doesNotMatch(JSON.stringify([caster,coach]),/not-a-tournament-alias|Example|test_d|undefined|null/)
+})
 
 test('lookup exposes only display data in position order, normalizes spaces',async()=>{
   const res=await run(lookup,{body:{name:'  EXAMPLE  A '}})
