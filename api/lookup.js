@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { details, mac, origin, post } from '../lib/roster.js'
+import { details, mac, origin, post, revealName } from '../lib/roster.js'
 
 const ttl = 600
 const previewSecret = randomBytes(32)
@@ -42,7 +42,14 @@ export default function lookup(req,res) {
   return post('lookup', ({send,row,all,body,error})=>{
     const session = lookupSession(row)
     const reveal = body.includeTeam === true
-    if (reveal && !session?.valid(req.headers.cookie)) return error(403,'이름을 다시 조회해 주세요.')
+    const card = body.includeCard === true
+    if ((reveal || card) && !session?.valid(req.headers.cookie)) return error(403,'이름을 다시 조회해 주세요.')
+    // Only return the registered spelling of the requested participant for a pass.
+    if (card) {
+      const realName = revealName(row)
+      if (!realName) return error(409,'등록된 이름을 확인할 수 없어요. 운영진에게 문의해 주세요.')
+      return send({realName})
+    }
     const result = details(row,all,reveal)
     if (!reveal) session?.issue(res)
     return send(result)

@@ -1,4 +1,4 @@
-// Public artwork only. The participant's name and registration data never enter this module.
+// Draw one verified participant's name locally. No roster, persistence or remote lookups.
 export const clubs = new Map([
   ['GEN', ['Gen.G', '#e5bd72', 408]],
   ['BLG', ['Bilibili Gaming', '#40cafa', 583]],
@@ -27,7 +27,9 @@ function loadArt(src) {
   })
 }
 
-export async function makePass({team, fullName, nickname, role, position, color}) {
+export async function makePass({team, fullName, nickname, role, position, color, realName}) {
+  const name = typeof realName === 'string' ? realName.normalize('NFC').trim().replace(/\s+/gu,' ') : ''
+  if (!name) throw new Error('참가자 이름을 다시 확인해 주세요.')
   const cast = role === '해설'
   const club = cast ? ['CBW 2026', '#a8c5ff', 339] : clubs.get(team)
   if (!club) throw new Error('팀 정보를 확인해 주세요.')
@@ -36,11 +38,17 @@ export async function makePass({team, fullName, nickname, role, position, color}
   const job = role === '선수' && positions.has(position) ? position : role
   const [english, mark] = positions.get(job) || []
   if (!english) throw new Error('역할 정보를 확인해 주세요.')
+  const heading = alias || (cast ? 'CAST' : english)
+  const event = '청북고 e스포츠 대회'
   const accent = /^#?[a-f0-9]{6}$/i.test(color || '') ? '#' + color.replace('#','') : club[1]
   const [metal, wordmark, trophy, logo] = await Promise.all([
     loadArt('/metal.webp'), loadArt('/cbw.svg'), loadArt('/cup.svg'),
     cast ? null : loadArt('/teams/' + team + '.png'),
-    document.fonts?.load('800 160px Stage'), document.fonts?.load('600 36px Stage')
+    document.fonts?.load('800 218px Stage', heading + ' 2026 ' + title.toUpperCase() + ' ' + name),
+    document.fonts?.load('600 34px Stage', 'LEAGUE OF LEGENDS ' + english + ' ' + event),
+    document.fonts?.load('800 72px Hangul', name),
+    document.fonts?.load('800 42px Hangul', job),
+    document.fonts?.load('600 34px Hangul', event)
   ])
   const canvas = document.createElement('canvas')
   const w = 1080, h = 1350
@@ -65,22 +73,45 @@ export async function makePass({team, fullName, nickname, role, position, color}
     ctx.closePath()
     ctx.fill()
   }
-  const label = (value, x, y, px, weight, fill, maxWidth, align='center', track=0) => {
+  const font = (px, weight, track, korean) => {
+    const family = korean ? 'Hangul, Stage' : 'Stage, Hangul'
+    ctx.font = weight + ' ' + px + 'px ' + family + ', Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif'
+    if ('letterSpacing' in ctx) ctx.letterSpacing = track + 'px'
+  }
+  // Measure and draw the same complete run, including compound glyphs and punctuation.
+  const label = (value, x, y, px, weight, fill, maxWidth, align='center', track=0, maxHeight=Infinity, korean=false) => {
     ctx.save()
-    ctx.font = weight + ' ' + px + 'px Stage, Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif'
+    font(px,weight,track,korean)
     ctx.fillStyle = fill
     ctx.textBaseline = 'alphabetic'
-    const chars = [...value]
-    const lengths = chars.map(a => ctx.measureText(a).width)
-    const width = lengths.reduce((n,j) => n+j+track, -track)
-    const {actualBoundingBoxAscent:a,actualBoundingBoxDescent:b} = ctx.measureText(value)
-    const factor = Math.min(1, maxWidth/width)
+    ctx.textAlign = 'left'
+    const text = value.normalize('NFC')
+    const {width,actualBoundingBoxAscent:a,actualBoundingBoxDescent:b} = ctx.measureText(text)
+    // Advance width spans all fallback fonts, even for a bilingual line.
+    const factor = Math.min(1, maxWidth/Math.max(width,1), maxHeight/Math.max(a+b,1))
     ctx.translate(x,y)
     ctx.scale(factor, factor)
-    let dx = align === 'center' ? -width/2 : align === 'left' ? 0 : -width
-    chars.forEach((g,i) => {ctx.fillText(g,dx,(a-b)/2); dx+=lengths[i]+track})
+    const dx = align === 'center' ? -width/2 : align === 'left' ? 0 : -width
+    ctx.fillText(text,dx,(a-b)/2)
     ctx.restore()
     return width*factor
+  }
+  function nameLines() {
+    ctx.save()
+    font(50,800,0,true)
+    const fits = ctx.measureText(name).width <= 900
+    ctx.restore()
+    if (fits) return [name]
+    const letters = typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter('ko').segment(name), part => part.segment)
+      : Array.from(name)
+    const middle = Math.floor(letters.length / 2)
+    let split = middle
+    for (let delta=0; delta<=letters.length/5; delta++) {
+      const space = [middle+delta,middle-delta].find(i => letters[i] === ' ')
+      if (space !== undefined) { split = space; break }
+    }
+    return [letters.slice(0,split).join('').trim(),letters.slice(split).join('').trim()]
   }
   // A pair of folded metal edges around a quiet field for the crest.
   const ratio = Math.max(w/metal.width, h/metal.height)
@@ -105,12 +136,18 @@ export async function makePass({team, fullName, nickname, role, position, color}
   ctx.shadowOffsetY = 20
   ctx.drawImage(logo || trophy,540-size/2,490-size/2,size,size)
   ctx.restore()
-  const captionWidth = label(title.toUpperCase(),540,822,39,800,'#e7ebf1',730,'center',5)
+  const captionWidth = label(title.toUpperCase(),540,778,39,800,'#e7ebf1',730,'center',5)
   const pad = Math.min(141,(912-captionWidth)/2-30)
-  rect(540-captionWidth/2-30-pad,820,pad,4,accent)
-  rect(540+captionWidth/2+30,820,pad,4,accent)
+  rect(540-captionWidth/2-30-pad,776,pad,4,accent)
+  rect(540+captionWidth/2+30,776,pad,4,accent)
   const pearl = linear(0,-88,0,93,[0,'#fff'],[.56,'#f7f9ff'],[1,'#bdc5d0'])
-  label(alias || (cast ? 'CAST' : english),540,1005,229,800,pearl,947,'center',-4)
+  label(heading,540,919,218,800,pearl,938,'center',-3,178)
+  const lines = nameLines()
+  if (lines.length === 1) {
+    label(name,540,1090,72,800,'#f1f3fa',900,'center',name.length<=5?3:0,74,true)
+  } else {
+    lines.forEach((line,i) => label(line,540,1058+59*i,51,800,'#f1f3fa',900,'center',0,49,true))
+  }
   rect(68,1172,944,1.5,'#ffffff55')
   if (mark) {
     ctx.save()
@@ -120,9 +157,9 @@ export async function makePass({team, fullName, nickname, role, position, color}
     ctx.fill(new Path2D(mark))
     ctx.restore()
   } else ctx.drawImage(trophy,68,1224,51,51)
-  const roleWidth = label(job,137,1251,42,800,'#fff',145,'left')
+  const roleWidth = label(job,137,1251,42,800,'#fff',145,'left',0,52,true)
   label(english,160+roleWidth,1251,33,600,'#bac1cb',209,'left',2)
-  label('청북고 e스포츠 대회',1012,1251,34,600,'#dee3ed',454,'right')
+  label(event,1012,1251,34,600,'#dee3ed',454,'right',0,42,true)
   return new Promise((resolve,reject) => {
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('이미지 저장에 실패했어요.')), 'image/png')
   })

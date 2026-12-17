@@ -1,6 +1,6 @@
 import { createNavigation } from './navigation.js'
 
-import { clubs, positions, makePass } from './pass.js'
+import { clubs, positions, makePass } from './pass.js?v=names1'
 
 const $ = id => document.getElementById(id)
 const teams = new Map([...clubs].map(([code, [name]]) => [code,name]))
@@ -43,7 +43,13 @@ async function previewPass() {
   $('pass-status').textContent = '카드를 만들고 있어요…'
   $('pass').showModal()
   try {
-    const file = await makePass(info)
+    const result = await post('/api/lookup', {name:participant, includeCard:true})
+    if (request !== previewRequest || !$('pass').open) return
+    if (!result.realName || result.error) {
+      $('pass-status').textContent = result.error || '이름을 다시 조회해 주세요.'
+      return
+    }
+    const file = await makePass({...info, realName:result.realName})
     if (request !== previewRequest || !$('pass').open) return
     const src = await new Promise((resolve,reject) => {
       const reader = new FileReader()
@@ -59,7 +65,7 @@ async function previewPass() {
     $('download').href = passUrl
     $('download').download = 'CBW-2026-' + (info.team || 'CAST') + '.png'
     $('card').hidden = $('download').hidden = false
-    $('pass-status').textContent = '실명은 카드에 표시되지 않아요.'
+    $('pass-status').textContent = '실명이 포함된 카드예요. 공유할 때 주의해 주세요.'
   } catch {
     if (request === previewRequest) $('pass-status').textContent = '카드를 만들지 못했어요. 창을 닫고 다시 시도해 주세요.'
   }
@@ -292,6 +298,16 @@ $('reset').addEventListener('click', () => {
   nav.reset()
   $('name').focus({preventScroll:true})
 })
+// Don't submit an incomplete syllable when Enter commits Korean text.
+let composing = false
+let finishingEnter = false
+$('name').addEventListener('compositionstart', () => { composing = true })
+$('name').addEventListener('compositionend', () => { composing = false })
+$('name').addEventListener('keydown', event => {
+  finishingEnter = event.key === 'Enter' && (event.isComposing || composing || event.keyCode === 229)
+  if (finishingEnter) setTimeout(() => { finishingEnter = false }, 0)
+})
+$('name').addEventListener('blur', () => { composing = false })
 $('name').addEventListener('input', () => {
   $('name').removeAttribute('aria-invalid')
   $('lookup-error').textContent = ''
@@ -301,7 +317,8 @@ $('lookup-form').addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.currentTarget
   if (form.querySelector('button').disabled) return
-  const name = $('name').value.trim()
+  if (composing || finishingEnter) return
+  const name = $('name').value.trim().normalize('NFC')
   if (!name) {
     $('lookup-error').textContent = '이름을 입력해 주세요.'
     $('name').focus()

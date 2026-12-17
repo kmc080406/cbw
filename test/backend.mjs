@@ -53,6 +53,34 @@ async function lookupCookie(name,origin=site) {
 function reveal(name,cookie,origin=site) {
   return run(lookup,{headers:{origin,cookie,'content-type':'application/json'},body:{name,includeTeam:true}})
 }
+test('pass reveals only the matching registered spelling for a live lookup',async()=>{
+  const card = (name,cookie,extra={})=>run(lookup,{
+    headers:{origin:site,'content-type':'application/json',cookie},
+    body:{name,includeCard:true,...extra}
+  })
+  for (const entry of fixtures) {
+    const cookie = await lookupCookie(entry.name)
+    assert.equal((await card(entry.name,'')).status,403)
+    const different = await lookupCookie(entry.name==='Example A'?'Example B':'Example A')
+    assert.equal((await card(entry.name,different)).status,403)
+    const ok = await card(entry.name.toLowerCase().replace(' ','  '),cookie,{includeTeam:true})
+    assert.equal(ok.status,200)
+    assert.deepEqual(ok.data,{realName:entry.name})
+  }
+})
+
+test('a decomposed Korean name resolves to canonical Hangul on a pass without changing the initial response',async()=>{
+  const korean='가나다'
+  process.env.CBW_ROSTER_JSON=JSON.stringify(protect([{name:korean,role:'해설'}],env.CBW_SESSION_SECRET))
+  const name=korean.normalize('NFD')
+  const initial=await run(lookup,{body:{name}})
+  assert.equal(initial.status,200)
+  assert.ok(!('realName' in initial.data))
+  const cookie=initial.headers['Set-Cookie'].split(';')[0]
+  const result=await run(lookup,{headers:{origin:site,'content-type':'application/json',cookie},body:{name,includeCard:true}})
+  assert.deepEqual(result.data,{realName:korean})
+})
+
 async function auth(body={name:'Example A'}) {
   const {status,data,headers} = await run(start,{body})
   assert.equal(status,200)
