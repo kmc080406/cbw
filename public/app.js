@@ -89,7 +89,7 @@ function render(data) {
   $('code').disabled = !needsCode
   $('join-form').querySelector('button').disabled = !data.discordReady
   $('join-form').hidden = !data.discordReady
-  const auth = needsCode ? '개인 참가 코드를 입력하고 디스코드 계정을 연결해 주세요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
+  const auth = needsCode ? '운영진에게 받은 개인 참가 코드를 입력해 주세요. 처음 연결한 디스코드 계정에만 사용할 수 있어요.' : '신청서에 등록한 디스코드 계정으로 참여해 주세요.'
   $('join-help').textContent = data.discordReady
     ? auth + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
     : data.needsCode ? '신청서의 디스코드 사용자명을 확인해야 해요. 운영진에게 현재 사용자명을 알려 주세요.'

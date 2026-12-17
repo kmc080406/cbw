@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "regions": ["icn1"],
+  "buildCommand": "node verify-discord.mjs",
   "outputDirectory": "public",
   "headers": [
     {

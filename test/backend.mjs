@@ -28,7 +28,7 @@ const env = {
   CBW_ROSTER_ACCESS:access,
   CBW_ORIGIN:site, CBW_SESSION_SECRET:'0'.repeat(32), CBW_ROSTER_JSON:JSON.stringify(fixtures),
   DISCORD_CLIENT_ID:'12345678900000009',DISCORD_CLIENT_SECRET:'test-client',
-  DISCORD_BOT_TOKEN:'test-token', UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''
+  DISCORD_BOT_TOKEN:'test-token', BLOB_READ_WRITE_TOKEN:'', UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''
 }
 
 test.beforeEach(() => Object.assign(process.env,env))
@@ -194,6 +194,14 @@ test('code entry requires persistent claim, rejects replay on a different accoun
   const claim=log.find(c=>c.url===store).body
   assert.equal(claim[0],'EVAL')
   assert.doesNotMatch(JSON.stringify(claim),/Example C|unknown|12345678900000001|a-random-test/)
+})
+test('private storage enables participant login codes and invalid codes never start a session',async()=>{
+  process.env.BLOB_READ_WRITE_TOKEN='test-private-only'
+  const {data}=await run(lookup,{body:{name:'Example C'}})
+  assert.equal(data.needsCode,true)
+  assert.equal(data.discordReady,true)
+  assert.equal((await run(start,{body:{name:'Example C',code:'bad'}})).status,403)
+  await auth({name:'Example C',code:demoCode})
 })
 test('valid code and successful atomic claim give coach access only to their team',async()=>{
   Object.assign(process.env,{UPSTASH_REDIS_REST_URL:store,UPSTASH_REDIS_REST_TOKEN:'fake'})
