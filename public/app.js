@@ -1,13 +1,17 @@
-'use strict'
+import { createNavigation } from './navigation.js'
 
 const $ = id => document.getElementById(id)
 const teams = new Map([
   ['GEN','Gen.G'], ['BLG','Bilibili Gaming'], ['DK','Dplus KIA'], ['IG','Invictus Gaming'],
   ['T1','T1'], ['HLE','Hanwha Life Esports'], ['LYON','LYON']
 ])
-// Older participant links still open the same page. Discard the obsolete key.
-if (/^#[a-f0-9]{48}$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search)
-const announcement = 'https://discord.com/channels/1583101646051741768/1583103604166758610'
+const announcement = $('notice').href
+const channelByRole = new Map([
+  ['GEN','1583102670095388813'], ['BLG','1583102893358055616'],
+  ['DK','1583102974060666951'], ['IG','1583103001252597911'],
+  ['T1','1583103028574032037'], ['HLE','1583103088120700968'],
+  ['LYON','1583103116922978407'], ['해설','1583103194014285855']
+])
 const statusText = new Map([
   ['success', ['디스코드 참여 완료', '대회 서버에서 공지사항과 경기 일정을 확인해 주세요.']],
   ['error', ['연결하지 못했어요', '잠시 후 다시 시도해 주세요. 문제가 계속되면 대회 운영진에게 문의해 주세요.']],
@@ -26,6 +30,7 @@ function show(view) {
     $('squad-error').textContent = ''
     $('member-labels').hidden = true
   }
+  document.body.dataset.view = view
   $(view).querySelector('h1').focus({preventScroll: true})
   window.scrollTo(0, 0)
 }
@@ -84,6 +89,18 @@ function render(data) {
   $('open-squad').hidden = !hasTeam
   $('squad-title').textContent = hasTeam ? data.team + ' 팀원' : '팀원'
   $('squad-crest').src = $('crest').src
+  $('emblem').src = hasTeam ? $('crest').src : '/cup.svg'
+  $('emblem').classList.toggle('club',hasTeam)
+  const channel = channelByRole.get(data.team || data.role)
+  const jump = $('team-link')
+  jump.hidden = !channel
+  if (channel) {
+    jump.href = 'https://discord.com/channels/1583101646051741768/' + channel
+    jump.textContent = hasTeam ? '이미 참여했다면 ' + data.team + ' 팀 채팅 열기 ↗' : '이미 참여했다면 해설실 열기 ↗'
+  }
+  for (const logo of document.querySelectorAll('footer img')) {
+    logo.classList.toggle('chosen', logo.alt === data.team)
+  }
   const needsCode = data.discordReady && data.needsCode
   $('code-wrap').hidden = !needsCode
   $('code').required = !!needsCode
@@ -95,7 +112,7 @@ function render(data) {
     ? auth + (data.nickname ? ' 서버에서는 ' + data.nickname + ' 닉네임을 사용해요.' : '')
     : data.needsCode ? '신청서의 디스코드 사용자명을 확인해야 해요. 운영진에게 현재 사용자명을 알려 주세요.'
     : '운영진이 디스코드 연결을 준비하고 있어요.'
-  show('assignment')
+  nav.open('assignment')
 }
 
 function reset() {
@@ -107,6 +124,12 @@ function reset() {
   $('squad-title').textContent = '팀원'
   $('assignment-title').textContent = $('nickname').textContent = $('join-help').textContent = ''
   $('team-full').textContent = $('position').textContent = $('player-name').textContent = $('squad-error').textContent = ''
+  $('emblem').src = '/cup.svg'
+  $('emblem').classList.remove('club')
+  document.querySelectorAll('footer .chosen').forEach(el=>el.classList.remove('chosen'))
+  $('team-link').hidden = true
+  $('team-link').removeAttribute('href')
+  $('team-link').textContent = ''
   $('crest').removeAttribute('src')
   $('squad-crest').removeAttribute('src')
   for (const form of document.forms) {
@@ -116,7 +139,7 @@ function reset() {
   $('join-form').querySelector('button').disabled = true
 }
 
-$('open-squad').addEventListener('click', async () => {
+async function openSquad() {
   if (!participant) return
   const token = ++lookupToken
   $('loading').hidden = false
@@ -150,37 +173,41 @@ $('open-squad').addEventListener('click', async () => {
     li.append(name)
     $('members').append(li)
   }
-})
-$('open-join').addEventListener('click', () => show('join'))
-$('squad-back').addEventListener('click', () => {
+}
+
+const joinStatus = new URLSearchParams(location.search).get('join')
+const nav = createNavigation(view => {
   lookupToken++
-  show('assignment')
-})
-$('join-back').addEventListener('click', () => {
-  if ($('join-form').querySelector('[aria-busy=true]')) return
+  const form = $('join-form')
+  if (form.querySelector('[aria-busy=true]')) busy(form, false)
   $('code').value = ''
   $('join-error').textContent = ''
-  show('assignment')
+  if (view === 'lookup') reset()
+  if (view === 'squad') return void openSquad()
+  show(view)
 })
 
+$('open-squad').addEventListener('click', () => nav.open('squad'))
+$('open-join').addEventListener('click', () => nav.open('join'))
+$('squad-back').addEventListener('click', () => nav.back())
+$('join-back').addEventListener('click', () => nav.back())
 $('home').addEventListener('click', event => {
   event.preventDefault()
-  reset()
-  show('lookup')
+  nav.reset()
 })
 $('reset').addEventListener('click', () => {
-  reset()
-  show('lookup')
+  nav.reset()
   $('name').focus({preventScroll:true})
 })
-window.addEventListener('pagehide', reset)
-window.addEventListener('pageshow', event => {
-  if (event.persisted) show('lookup')
+$('name').addEventListener('input', () => {
+  $('name').removeAttribute('aria-invalid')
+  $('lookup-error').textContent = ''
 })
 
 $('lookup-form').addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.currentTarget
+  if (form.querySelector('button').disabled) return
   const name = $('name').value.trim()
   if (!name) {
     $('lookup-error').textContent = '이름을 입력해 주세요.'
@@ -229,8 +256,4 @@ $('join-form').addEventListener('submit', async event => {
   $('join-error').textContent = data.error || '디스코드 연결 주소를 확인할 수 없어요. 다시 시도해 주세요.'
 })
 
-const joinStatus = new URLSearchParams(location.search).get('join')
-if (joinStatus !== null) {
-  history.replaceState(null, '', '/')
-  showStatus(joinStatus)
-}
+if (joinStatus !== null) showStatus(joinStatus)
